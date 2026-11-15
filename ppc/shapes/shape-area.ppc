@@ -1,0 +1,17 @@
+#include "shape.h"
+
+/*
+ * Generalized functions. The base handlers cover the zero tag; the
+ * specialization handlers below are selected from the hidden tag in
+ * struct Shape. The compiler builds the dispatch tables at startup.
+ */
+
+int ShapeArea<struct Shape *s>() { return 0; }
+int ShapeArea<struct Shape.Rect *s>() { return s->@w * s->@h; }
+int ShapeArea<struct Shape.Circle *s>() { return 3 * s->@r * s->@r; }
+int ShapeArea<struct Shape.Tri *s>() { return s->@a * s->@b / 2; }
+
+const char *ShapeName<struct Shape *s>() { return "shape"; }
+const char *ShapeName<struct Shape.Rect *s>() { return "rect"; }
+const char *ShapeName<struct Shape.Circle *s>() { return "circle"; }
+const char *ShapeName<struct Shape.Tri *s>() { return "tri"; }

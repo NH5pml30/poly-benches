@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Build, calibrate, and run cross-language polymorphism benchmarks."""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import pkgutil
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import languages
+
+ROOT = Path(__file__).resolve().parent
+DATA = ROOT / "data"
+BUILD = ROOT / "build"
+
+TARGET_NS_DEFAULT = 1_000_000_000
+CALIBRATION_NS = 10_000_000
+MAX_ITERS = 100_000_000
+
+TIMING_RE = re.compile(r"^BENCH_NS (\d+) (\d+) (\d+)$", re.MULTILINE)
+
+
+class BenchError(Exception):
+    pass
+
+
+def load_adapters():
+    adapters = {}
+    for info in pkgutil.iter_modules(languages.__path__):
+        if info.name.startswith("_"):
+            continue
+        module = importlib.import_module(f"languages.{info.name}")
+        for attr in ("exists", "setup", "build", "command"):
+            if not hasattr(module, attr):
+                raise RuntimeError(
+                    f"language adapter languages/{info.name}.py is missing {attr}()"
+                )
+        adapters[info.name] = module
+    return dict(sorted(adapters.items()))
+
+
+ADAPTERS = load_adapters()
+LANGS = tuple(ADAPTERS)
+
+
+def all_benches() -> list[str]:
+    return sorted(path.name for path in DATA.iterdir() if path.is_dir())
+
+
+def pick_benches(names: list[str]) -> list[str]:
+    if not names:
+        return all_benches()
+    unknown = [name for name in names if not (DATA / name).is_dir()]
+    if unknown:
+        sys.exit(f"unknown benchmark: {', '.join(unknown)}")
+    return names
+
+
+def source_exists(lang: str, bench: str) -> bool:
+    return ADAPTERS[lang].exists(ROOT, bench)
+
+
+def build(bench: str, lang: str) -> None:
+    ADAPTERS[lang].build(ROOT, BUILD, bench)
+
+
+def command(bench: str, lang: str) -> list[str]:
+    return ADAPTERS[lang].command(ROOT, BUILD, bench)
+
+
+def checked_run(bench: str, lang: str, stdin: str, expected: str, iters: int):
+    cmd = command(bench, lang) + [str(iters)]
+    result = subprocess.run(
+        cmd, cwd=ROOT, input=stdin, capture_output=True, text=True
+    )
+
+    if result.returncode != 0:
+        raise BenchError(
+            f"exit {result.returncode}: {' '.join(cmd)}\n{result.stderr.strip()}"
+        )
+    if result.stdout != expected:
+        raise BenchError(
+            f"stdout mismatch\n"
+            f"--- expected ---\n{expected}"
+            f"--- actual ---\n{result.stdout}"
+        )
+
+    matches = TIMING_RE.findall(result.stderr)
+    if len(matches) != 1:
+        raise BenchError(
+            f"expected exactly one BENCH_NS line, got {len(matches)}\n"
+            f"stderr:\n{result.stderr.strip()}"
+        )
+
+    ns_text, iters_text, checksum_text = matches[0]
+    reported_iters = int(iters_text)
+    if reported_iters != iters:
+        raise BenchError(
+            f"reported iterations {reported_iters} != requested {iters}"
+        )
+    return int(ns_text), int(checksum_text)
+
+
+def calibrate(
+    bench: str, lang: str, stdin: str, expected: str, target_ns: int
+) -> tuple[int, bool]:
+    n = 1
+    ns = 0
+
+    while True:
+        ns, _ = checked_run(bench, lang, stdin, expected, n)
+        if ns == 0:
+            if n >= MAX_ITERS:
+                raise BenchError("timer reported zero even at MAX_ITERS")
+        elif ns >= CALIBRATION_NS:
+            break
+        if n >= MAX_ITERS:
+            break
+        n = min(n * 100, MAX_ITERS)
+
+    if ns == 0:
+        raise BenchError("timer reported zero")
+
+    raw_iters = (target_ns * n) // ns
+    n_final = max(1, min(MAX_ITERS, raw_iters))
+    return n_final, raw_iters > MAX_ITERS
+
+
+def cmd_list(_args) -> int:
+    print(f"{'bench':<16} languages")
+    for bench in all_benches():
+        implemented = " ".join(lang for lang in LANGS if source_exists(lang, bench))
+        print(f"{bench:<16} {implemented}")
+    return 0
+
+
+def cmd_setup(args) -> int:
+    for lang in args.lang:
+        try:
+            ADAPTERS[lang].setup(ROOT)
+        except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
+            print(f"setup {lang} failed: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def cmd_build(args) -> int:
+    failures = 0
+    for bench in pick_benches(args.benches):
+        for lang in args.lang:
+            if not source_exists(lang, bench):
+                continue
+            try:
+                build(bench, lang)
+            except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
+                print(f"{bench}/{lang}: {exc}", file=sys.stderr)
+                failures += 1
+    return failures
+
+
+def cmd_run(args) -> int:
+    target_ns = args.target_ms * 1_000_000
+    rows = []
+    details = []
+    failures = 0
+
+    for bench in pick_benches(args.benches):
+        try:
+            stdin = (DATA / bench / "input.txt").read_text()
+            expected = (DATA / bench / "expected.txt").read_text()
+        except OSError as exc:
+            print(f"{bench}: {exc}", file=sys.stderr)
+            failures += 1
+            continue
+
+        for lang in args.lang:
+            if not source_exists(lang, bench):
+                continue
+            try:
+                build(bench, lang)
+                n_final, capped = calibrate(
+                    bench, lang, stdin, expected, target_ns
+                )
+                checked_run(bench, lang, stdin, expected, n_final)
+                ns, _ = checked_run(bench, lang, stdin, expected, n_final)
+            except (
+                OSError,
+                subprocess.CalledProcessError,
+                RuntimeError,
+                BenchError,
+            ) as exc:
+                rows.append((bench, lang, "error", "", ""))
+                details.append(f"{bench}/{lang}: {exc}")
+                failures += 1
+                continue
+
+            rows.append(
+                (
+                    bench,
+                    lang,
+                    "ok",
+                    str(n_final),
+                    f"{ns / n_final:.1f}",
+                )
+            )
+            if capped:
+                details.append(
+                    f"{bench}/{lang}: iteration cap {MAX_ITERS} reached; "
+                    "target duration not reached"
+                )
+
+    print()
+    print(f"{'bench':<16} {'lang':<6} {'status':<8} {'iters':>12} {'ns/iter':>12}")
+    for bench, lang, status, iters, ns_per_iter in rows:
+        print(
+            f"{bench:<16} {lang:<6} {status:<8} {iters:>12} {ns_per_iter:>12}"
+        )
+    for detail in details:
+        print(f"\n{detail}")
+
+    if not rows:
+        print("no implementations for selected benchmarks/languages", file=sys.stderr)
+        return 1
+    return failures
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser(
+        "list", help="list benchmarks and implemented languages"
+    ).set_defaults(func=cmd_list)
+
+    for name, func, help_text in (
+        ("setup", cmd_setup, "fetch dependencies with native package managers"),
+        ("build", cmd_build, "build selected benchmarks"),
+        ("run", cmd_run, "build, calibrate, run, and check selected benchmarks"),
+    ):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("benches", nargs="*", metavar="BENCH")
+        p.add_argument(
+            "--lang",
+            nargs="+",
+            choices=LANGS,
+            default=list(LANGS),
+            metavar="LANG",
+        )
+        if name == "run":
+            p.add_argument(
+                "--target-ms",
+                type=int,
+                default=TARGET_NS_DEFAULT // 1_000_000,
+                metavar="MS",
+            )
+        p.set_defaults(func=func)
+
+    args = parser.parse_args()
+    if getattr(args, "target_ms", 1) <= 0:
+        parser.error("--target-ms must be positive")
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

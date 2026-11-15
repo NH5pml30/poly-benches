@@ -1,0 +1,2 @@
+# Add packages with Pkg.add; commit Project.toml and Manifest.toml.
+[deps]
