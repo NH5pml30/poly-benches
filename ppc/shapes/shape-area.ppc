@@ -7,11 +7,11 @@
  */
 
 int ShapeArea<struct Shape *s>() { return 0; }
-int ShapeArea<struct Shape.Rect *s>() { return s->@w * s->@h; }
-int ShapeArea<struct Shape.Circle *s>() { return 3 * s->@r * s->@r; }
-int ShapeArea<struct Shape.Tri *s>() { return s->@a * s->@b / 2; }
+int ShapeArea<Shape.rect *s>() { return s->rect.w * s->rect.h; }
+int ShapeArea<Shape.circle *s>() { return 3 * s->circle.r * s->circle.r; }
+int ShapeArea<Shape.trian *s>() { return s->trian.a * s->trian.b / 2; }
 
 const char *ShapeName<struct Shape *s>() { return "shape"; }
-const char *ShapeName<struct Shape.Rect *s>() { return "rect"; }
-const char *ShapeName<struct Shape.Circle *s>() { return "circle"; }
-const char *ShapeName<struct Shape.Tri *s>() { return "tri"; }
+const char *ShapeName<Shape.rect *s>() { return "rect"; }
+const char *ShapeName<Shape.circle *s>() { return "circle"; }
+const char *ShapeName<Shape.trian *s>() { return "tri"; }

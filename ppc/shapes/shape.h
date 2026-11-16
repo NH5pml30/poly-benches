@@ -7,15 +7,13 @@ typedef struct Tri { int a, b; } Tri;
 
 /*
  * PPC generalization with a hidden runtime specialization tag.
- *
- * The common `color` field is unused by the benchmark. It is present because
- * the current PPC parser asserts on an empty common body.
+ * Specialization members use ppchibicc's named-alternative syntax.
  */
-struct Shape { int color; } case {
-    struct Rect;
-    struct Circle;
-    struct Tri;
-};
+typedef struct Shape {} case {
+    struct Rect rect;
+    struct Circle circle;
+    struct Tri trian;
+} Shape;
 
 int ShapeArea<struct Shape *s>();
 const char *ShapeName<struct Shape *s>();

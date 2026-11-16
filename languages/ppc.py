@@ -2,25 +2,35 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 from pathlib import Path
 
 from ._cmake import build as build_cmake
 
+_ROOT = Path(__file__).resolve().parents[1]
 
-def _clang() -> str:
-    path = Path(os.environ.get("PPC_CLANG", "/mnt/cfi/ppc-build/bin/clang-21"))
+
+def _compiler() -> Path:
+    env = os.environ.get("PPCHIBICC")
+    if env:
+        path = Path(env)
+    else:
+        found = shutil.which("ppchibicc")
+        path = Path(found) if found else _ROOT.parent / "pp-chibicc" / "bin" / "ppchibicc"
     if not path.is_file():
         raise RuntimeError(
-            f"PPC_CLANG not found: {path}; "
-            "set PPC_CLANG to the PPC clang binary"
+            f"ppchibicc not found: {path}; "
+            "set PPCHIBICC to the compiler binary"
         )
-    return str(path)
+    return path.resolve()
 
 
 def _compiler_and_dir(out: Path) -> tuple[str, Path]:
-    compiler = _clang()
-    digest = hashlib.sha1(compiler.encode()).hexdigest()[:8]
-    return compiler, out / "ppc" / digest
+    compiler = _compiler()
+    stat = compiler.stat()
+    identity = f"{compiler}:{stat.st_size}:{stat.st_mtime_ns}"
+    digest = hashlib.sha1(identity.encode()).hexdigest()[:8]
+    return str(compiler), out / "ppc" / digest
 
 
 def exists(root: Path, bench: str) -> bool:

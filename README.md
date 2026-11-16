@@ -90,40 +90,40 @@ produced it. Use `go build -gcflags=-m` to inspect inlining.
 
 ## PPC
 
-`.ppc` files are compiled as C. The adapter uses the forked clang:
+`.ppc` files are compiled as C. The adapter uses `ppchibicc` by default:
 
 ```sh
-PPC_CLANG=/path/to/forked/clang ./bench.py run shapes --lang ppc
+./bench.py run shapes --lang ppc
 ```
 
-Default: `/mnt/cfi/ppc-build/bin/clang-21`.
+Compiler resolution order:
+
+1. `PPCHIBICC=/path/to/ppchibicc`
+2. `ppchibicc` on `PATH`
+3. `../pp-chibicc/bin/ppchibicc` relative to this repository
 
 The `shapes` benchmark is a real PPC polymorphic program, not a C switch. It
 declares a generalization and generalized functions, then supplies one
 specialization handler per shape:
 
 ```c
-struct Shape { int color; } case {
-    struct Rect;
-    struct Circle;
-    struct Tri;
-};
+typedef struct Shape {} case {
+    struct Rect rect;
+    struct Circle circle;
+    struct Tri trian;
+} Shape;
 
 int ShapeArea<struct Shape *s>() { return 0; }
-int ShapeArea<struct Shape.Rect *s>() { return s->@w * s->@h; }
+int ShapeArea<Shape.rect *s>() { return s->rect.w * s->rect.h; }
 ```
 
-Objects are created with `create_spec(Shape.Rect)` etc.; the timed loop calls
+Objects are created with `create_spec(Shape.rect)` etc.; the timed loop calls
 `ShapeArea<shapes[i]>()`, so every iteration pays the PPC runtime dispatch.
 `ShapeName` uses the same mechanism outside the timed loop.
 
-The PPC fork currently asserts in C23 mode during its extension parser, so
-`ppc/CMakeLists.txt` builds with GNU C17. Do not raise it to C23 for `.ppc`
-sources without fixing the compiler. Syntax follows the compiler's own
-`clang/test/CodeGen/pp-base.c`: `case { ... }`, `Shape.Specialization`,
-`.@field` payload access, and `create_spec`/`init_spec`. Newer `union { ... }`
-generalization examples in `evo-situations` do not compile with this clang
-build.
+`ppc/CMakeLists.txt` builds with GNU C17. `.ppc` sources are passed to
+`ppchibicc` with `-xc`. The llvm-based compiler is not wired into this adapter
+yet; it will be added as a separate compiler variant.
 
 ## CPU frequency setup
 

@@ -19,7 +19,7 @@ static inline void polybench_report(
 
 #define BENCH(iters, body) do { \
     long long bench_n = (iters); \
-    __auto_type bench_acc = (body); \
+    typeof(body) bench_acc = (body); \
     polybench_sink = (long long)bench_acc; \
     bench_acc = 0; \
     struct timespec bench_t0, bench_t1; \

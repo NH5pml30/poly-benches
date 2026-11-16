@@ -13,6 +13,7 @@ foreach(bench IN LISTS BENCHES)
     if(SOURCES)
         set_source_files_properties(${SOURCES} PROPERTIES LANGUAGE C)
         add_executable(${bench} ${SOURCES})
+        target_compile_options(${bench} PRIVATE -xc)
         target_include_directories(${bench} PRIVATE
             "${CMAKE_CURRENT_SOURCE_DIR}/../common")
     endif()
