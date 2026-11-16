@@ -3,19 +3,20 @@
 #include <string.h>
 
 #include "bench.h"
+#include "shapes.h"
 
 enum shape_kind { RECT, CIRCLE, TRI };
 
-struct shape {
+struct Shape {
     enum shape_kind kind;
     union {
-        struct { int w, h; } rect;
-        struct { int r; } circle;
-        struct { int a, b; } tri;
+        Rect rect;
+        Circle circle;
+        Tri trian;
     } u;
 };
 
-static const char *shape_name(const struct shape *s) {
+static const char *shape_name(const struct Shape *s) {
     switch (s->kind) {
     case RECT: return "rect";
     case CIRCLE: return "circle";
@@ -24,16 +25,16 @@ static const char *shape_name(const struct shape *s) {
     return "shape";
 }
 
-static int shape_area(const struct shape *s) {
+static int shape_area(const struct Shape *s) {
     switch (s->kind) {
     case RECT: return s->u.rect.w * s->u.rect.h;
     case CIRCLE: return 3 * s->u.circle.r * s->u.circle.r;
-    case TRI: return s->u.tri.a * s->u.tri.b / 2;
+    case TRI: return s->u.trian.a * s->u.trian.b / 2;
     }
     return 0;
 }
 
-static long long total_area(const struct shape *shapes, int n) {
+static long long total_area(const struct Shape *shapes, int n) {
     long long total = 0;
     for (int i = 0; i < n; ++i) {
         total += shape_area(&shapes[i]);
@@ -50,12 +51,12 @@ int main(int argc, char **argv) {
         return 2;
     }
 
-    struct shape shapes[128];
+    struct Shape shapes[128];
     int n = 0;
     char kind[16];
 
     while (scanf("%15s", kind) == 1) {
-        struct shape *s = &shapes[n++];
+        struct Shape *s = &shapes[n++];
         if (strcmp(kind, "rect") == 0) {
             s->kind = RECT;
             if (scanf("%d %d", &s->u.rect.w, &s->u.rect.h) != 2) return 1;
@@ -64,7 +65,7 @@ int main(int argc, char **argv) {
             if (scanf("%d", &s->u.circle.r) != 1) return 1;
         } else if (strcmp(kind, "tri") == 0) {
             s->kind = TRI;
-            if (scanf("%d %d", &s->u.tri.a, &s->u.tri.b) != 2) return 1;
+            if (scanf("%d %d", &s->u.trian.a, &s->u.trian.b) != 2) return 1;
         } else {
             return 1;
         }

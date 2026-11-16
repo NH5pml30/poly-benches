@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ._cmake import build as build_cmake
 
+VARIANTS = ("union", "case", "c-switch", "c-vtable")
 _ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -33,19 +34,26 @@ def _compiler_and_dir(out: Path) -> tuple[str, Path]:
     return str(compiler), out / "ppc" / digest
 
 
-def exists(root: Path, bench: str) -> bool:
-    return any((root / "ppc" / bench).glob("*.ppc"))
+def variants(root: Path, bench: str) -> list[str]:
+    return list(VARIANTS)
+
+
+def exists(root: Path, bench: str, variant: str) -> bool:
+    source = root / "ppc" / f"{bench}-{variant}"
+    return source.is_dir() and any(source.glob("*.ppc"))
 
 
 def setup(root: Path) -> None:
     pass
 
 
-def build(root: Path, out: Path, bench: str) -> None:
+def build(root: Path, out: Path, bench: str, variant: str) -> None:
     compiler, build_dir = _compiler_and_dir(out)
-    build_cmake(root / "ppc", build_dir, bench, c_compiler=compiler)
+    build_cmake(
+        root / "ppc", build_dir, f"{bench}-{variant}", c_compiler=compiler
+    )
 
 
-def command(root: Path, out: Path, bench: str) -> list[str]:
+def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
     _, build_dir = _compiler_and_dir(out)
-    return [str(build_dir / "bin" / bench)]
+    return [str(build_dir / "bin" / f"{bench}-{variant}")]

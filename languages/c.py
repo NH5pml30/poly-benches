@@ -4,18 +4,25 @@ from pathlib import Path
 
 from ._cmake import build as build_cmake
 
+VARIANTS = ("switch", "vtable")
 
-def exists(root: Path, bench: str) -> bool:
-    return any((root / "c" / bench).glob("*.c"))
+
+def variants(root: Path, bench: str) -> list[str]:
+    return list(VARIANTS)
+
+
+def exists(root: Path, bench: str, variant: str) -> bool:
+    source = root / "c" / f"{bench}-{variant}"
+    return source.is_dir() and any(source.glob("*.c"))
 
 
 def setup(root: Path) -> None:
     pass
 
 
-def build(root: Path, out: Path, bench: str) -> None:
-    build_cmake(root / "c", out / "c", bench)
+def build(root: Path, out: Path, bench: str, variant: str) -> None:
+    build_cmake(root / "c", out / "c", f"{bench}-{variant}")
 
 
-def command(root: Path, out: Path, bench: str) -> list[str]:
-    return [str(out / "c" / "bin" / bench)]
+def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
+    return [str(out / "c" / "bin" / f"{bench}-{variant}")]

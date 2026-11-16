@@ -14,17 +14,21 @@ scripts/cpu-setup.sh        root-only governor/turbo setup
 data/<bench>/input.txt      stdin
 data/<bench>/expected.txt   exact expected stdout
 
-c/<bench>/*.c
-cpp/<bench>/*.cpp
-ppc/<bench>/*.ppc
-go/cmd/<bench>/main.go
-rust/src/bin/<bench>.rs
-julia/<bench>.jl
+c/<bench>-<variant>/*.c
+cpp/<bench>-<variant>/*.cpp
+ppc/<bench>-<variant>/*.ppc
+go/cmd/<bench>-<variant>/main.go
+rust/src/bin/<bench>-<variant>.rs
+julia/<bench>-<variant>.jl
 ```
 
 C, C++, and PPC use one CMake project per language; benchmark targets are
 discovered from subdirectories. Go, Rust, and Julia use their native build
 systems. The Python runner only orchestrates them.
+
+A benchmark can have several implementation variants in one language. See
+[BENCHMARKS.md](BENCHMARKS.md) for the current polymorphism schemes; `list`
+prints them under each language.
 
 ## Benchmark protocol
 
@@ -40,7 +44,7 @@ timed loop live and is ignored by the runner.
 
 ## Runner lifecycle
 
-For each benchmark/language:
+For each benchmark/language/variant:
 
 1. build;
 2. calibrate with pilot runs until internal time reaches at least 10 ms;
@@ -161,22 +165,23 @@ with the normal ecosystem commands and commit the lockfiles.
 ./bench.py setup --lang go rust julia
 ./bench.py build shapes --lang c cpp
 ./bench.py run shapes --lang c cpp --target-ms 50
-./bench.py run --lang c cpp ppc
+./bench.py run --lang c cpp go julia ppc rust
 ```
 
-`run` continues past per-language failures and exits non-zero if any selected
-implementation failed. Missing source files for a selected language are
-skipped.
+`run` continues past per-language/variant failures and exits non-zero if any
+selected implementation failed. Missing source files for a selected
+language/variant are skipped.
 
 ## Adding a language
 
 Add `languages/<name>.py` with:
 
 ```python
-def exists(root, bench): ...
+def variants(root, bench): ...  # optional; default is [""]
+def exists(root, bench, variant): ...
 def setup(root): ...
-def build(root, out, bench): ...
-def command(root, out, bench): ...
+def build(root, out, bench, variant): ...
+def command(root, out, bench, variant): ...
 ```
 
 The runner discovers it automatically and adds it to `--lang`.
@@ -185,5 +190,5 @@ The runner discovers it automatically and adds it to `--lang`.
 
 Create `data/<name>/input.txt`, `data/<name>/expected.txt`, and the language
 sources. C/C++/PPC also need a directory under their language folder; the CMake
-target name is the directory name. Go/Rust/Julia use the conventional paths
+target name is `<bench>-<variant>`. Go/Rust/Julia use the conventional paths
 shown above.

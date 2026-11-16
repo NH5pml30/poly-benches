@@ -4,23 +4,30 @@ from pathlib import Path
 
 from ._util import sh
 
+VARIANTS = ("switch", "iface")
 
-def exists(root: Path, bench: str) -> bool:
-    return (root / "go" / "cmd" / bench / "main.go").is_file()
+
+def variants(root: Path, bench: str) -> list[str]:
+    return list(VARIANTS)
+
+
+def exists(root: Path, bench: str, variant: str) -> bool:
+    return (root / "go" / "cmd" / f"{bench}-{variant}" / "main.go").is_file()
 
 
 def setup(root: Path) -> None:
     sh(["go", "mod", "download"], cwd=root / "go")
 
 
-def build(root: Path, out: Path, bench: str) -> None:
+def build(root: Path, out: Path, bench: str, variant: str) -> None:
     binary_dir = out / "go"
     binary_dir.mkdir(parents=True, exist_ok=True)
+    name = f"{bench}-{variant}"
     sh(
-        ["go", "build", "-o", binary_dir / bench, f"./cmd/{bench}"],
+        ["go", "build", "-o", binary_dir / name, f"./cmd/{name}"],
         cwd=root / "go",
     )
 
 
-def command(root: Path, out: Path, bench: str) -> list[str]:
-    return [str(out / "go" / bench)]
+def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
+    return [str(out / "go" / f"{bench}-{variant}")]

@@ -60,20 +60,31 @@ def pick_benches(names: list[str]) -> list[str]:
     return names
 
 
-def source_exists(lang: str, bench: str) -> bool:
-    return ADAPTERS[lang].exists(ROOT, bench)
+def variants(lang: str, bench: str) -> list[str]:
+    fn = getattr(ADAPTERS[lang], "variants", None)
+    return fn(ROOT, bench) if fn is not None else [""]
 
 
-def build(bench: str, lang: str) -> None:
-    ADAPTERS[lang].build(ROOT, BUILD, bench)
+def variant_label(variant: str) -> str:
+    return variant or "-"
 
 
-def command(bench: str, lang: str) -> list[str]:
-    return ADAPTERS[lang].command(ROOT, BUILD, bench)
+def source_exists(lang: str, bench: str, variant: str) -> bool:
+    return ADAPTERS[lang].exists(ROOT, bench, variant)
 
 
-def checked_run(bench: str, lang: str, stdin: str, expected: str, iters: int):
-    cmd = command(bench, lang) + [str(iters)]
+def build(bench: str, lang: str, variant: str) -> None:
+    ADAPTERS[lang].build(ROOT, BUILD, bench, variant)
+
+
+def command(bench: str, lang: str, variant: str) -> list[str]:
+    return ADAPTERS[lang].command(ROOT, BUILD, bench, variant)
+
+
+def checked_run(
+    bench: str, lang: str, variant: str, stdin: str, expected: str, iters: int
+):
+    cmd = command(bench, lang, variant) + [str(iters)]
     result = subprocess.run(
         cmd, cwd=ROOT, input=stdin, capture_output=True, text=True
     )
@@ -106,13 +117,13 @@ def checked_run(bench: str, lang: str, stdin: str, expected: str, iters: int):
 
 
 def calibrate(
-    bench: str, lang: str, stdin: str, expected: str, target_ns: int
+    bench: str, lang: str, variant: str, stdin: str, expected: str, target_ns: int
 ) -> tuple[int, bool]:
     n = 1
     ns = 0
 
     while True:
-        ns, _ = checked_run(bench, lang, stdin, expected, n)
+        ns, _ = checked_run(bench, lang, variant, stdin, expected, n)
         if ns == 0:
             if n >= MAX_ITERS:
                 raise BenchError("timer reported zero even at MAX_ITERS")
@@ -131,10 +142,19 @@ def calibrate(
 
 
 def cmd_list(_args) -> int:
-    print(f"{'bench':<16} languages")
+    print(f"{'bench':<16} {'lang':<6} variants")
     for bench in all_benches():
-        implemented = " ".join(lang for lang in LANGS if source_exists(lang, bench))
-        print(f"{bench:<16} {implemented}")
+        for lang in LANGS:
+            implemented = [
+                variant
+                for variant in variants(lang, bench)
+                if source_exists(lang, bench, variant)
+            ]
+            if implemented:
+                print(
+                    f"{bench:<16} {lang:<6} "
+                    f"{' '.join(variant_label(v) for v in implemented)}"
+                )
     return 0
 
 
@@ -152,13 +172,21 @@ def cmd_build(args) -> int:
     failures = 0
     for bench in pick_benches(args.benches):
         for lang in args.lang:
-            if not source_exists(lang, bench):
-                continue
-            try:
-                build(bench, lang)
-            except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
-                print(f"{bench}/{lang}: {exc}", file=sys.stderr)
-                failures += 1
+            for variant in variants(lang, bench):
+                if not source_exists(lang, bench, variant):
+                    continue
+                try:
+                    build(bench, lang, variant)
+                except (
+                    OSError,
+                    subprocess.CalledProcessError,
+                    RuntimeError,
+                ) as exc:
+                    print(
+                        f"{bench}/{lang}[{variant_label(variant)}]: {exc}",
+                        file=sys.stderr,
+                    )
+                    failures += 1
     return failures
 
 
@@ -178,46 +206,57 @@ def cmd_run(args) -> int:
             continue
 
         for lang in args.lang:
-            if not source_exists(lang, bench):
-                continue
-            try:
-                build(bench, lang)
-                n_final, capped = calibrate(
-                    bench, lang, stdin, expected, target_ns
-                )
-                checked_run(bench, lang, stdin, expected, n_final)
-                ns, _ = checked_run(bench, lang, stdin, expected, n_final)
-            except (
-                OSError,
-                subprocess.CalledProcessError,
-                RuntimeError,
-                BenchError,
-            ) as exc:
-                rows.append((bench, lang, "error", "", ""))
-                details.append(f"{bench}/{lang}: {exc}")
-                failures += 1
-                continue
+            for variant in variants(lang, bench):
+                if not source_exists(lang, bench, variant):
+                    continue
+                label = f"{bench}/{lang}[{variant_label(variant)}]"
+                try:
+                    build(bench, lang, variant)
+                    n_final, capped = calibrate(
+                        bench, lang, variant, stdin, expected, target_ns
+                    )
+                    checked_run(
+                        bench, lang, variant, stdin, expected, n_final
+                    )
+                    ns, _ = checked_run(
+                        bench, lang, variant, stdin, expected, n_final
+                    )
+                except (
+                    OSError,
+                    subprocess.CalledProcessError,
+                    RuntimeError,
+                    BenchError,
+                ) as exc:
+                    rows.append((bench, lang, variant, "error", "", ""))
+                    details.append(f"{label}: {exc}")
+                    failures += 1
+                    continue
 
-            rows.append(
-                (
-                    bench,
-                    lang,
-                    "ok",
-                    str(n_final),
-                    f"{ns / n_final:.1f}",
+                rows.append(
+                    (
+                        bench,
+                        lang,
+                        variant,
+                        "ok",
+                        str(n_final),
+                        f"{ns / n_final:.1f}",
+                    )
                 )
-            )
-            if capped:
-                details.append(
-                    f"{bench}/{lang}: iteration cap {MAX_ITERS} reached; "
-                    "target duration not reached"
-                )
+                if capped:
+                    details.append(
+                        f"{label}: iteration cap {MAX_ITERS} reached; "
+                        "target duration not reached"
+                    )
 
     print()
-    print(f"{'bench':<16} {'lang':<6} {'status':<8} {'iters':>12} {'ns/iter':>12}")
-    for bench, lang, status, iters, ns_per_iter in rows:
+    print(
+        f"{'bench':<16} {'lang':<6} {'variant':<10} {'status':<8} "
+        f"{'iters':>12} {'ns/iter':>12}"
+    )
+    for bench, lang, variant, status, iters, ns_per_iter in rows:
         print(
-            f"{bench:<16} {lang:<6} {status:<8} {iters:>12} {ns_per_iter:>12}"
+            f"{bench:<16} {lang:<6} {variant_label(variant):<10} "
+            f"{status:<8} {iters:>12} {ns_per_iter:>12}"
         )
     for detail in details:
         print(f"\n{detail}")

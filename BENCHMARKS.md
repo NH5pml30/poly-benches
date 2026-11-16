@@ -49,6 +49,8 @@ The PPC `c-switch` and `c-vtable` variants contain no PPC syntax. They are
 compiled by `ppchibicc` as ordinary C to detect code-generation regressions in
 the compiler itself.
 
+All variants in this matrix are implemented at the source paths listed below.
+
 ## Layout and interpretation
 
 The matrix deliberately compares layout plus dispatch:
