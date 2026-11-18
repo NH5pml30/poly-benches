@@ -193,15 +193,17 @@ to the `main` package.
 Julia has no executable to disassemble. `Bench.dump_native` calls
 `InteractiveUtils.code_native` after the timed loop for the specializations
 that ran, writing Julia's JIT-emitted native code with instruction bytes. It
-dumps `total_area`, the `Base._mapreduce`/`Base.mapreduce_impl`
-specializations holding the hot loop, and the concrete `area` methods.
-`--full` is rejected for Julia.
+dumps `total_area`, the `Base._mapreduce` entry, the 6-arg
+`Base.mapreduce_impl` specialization holding the hot loop, and the concrete
+`area` methods. `--full` is rejected for Julia.
 
 The hot function is often inlined. In that case its code is inside `main` (or
 `main.main`/`shapes_enum::main`) and the dump starts there. `objdump` output is
 demangled and uses Intel syntax; Go keeps its native output syntax.
 
-The native dumps require `objdump` and `nm` from binutils.
+The native dumps require `objdump` and `nm` from binutils. See
+[DISASM.md](DISASM.md) for an annotated report of the timed loops and dispatch
+sequences for every variant.
 
 ## Adding a language
 

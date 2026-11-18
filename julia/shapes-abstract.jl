@@ -66,7 +66,7 @@ function main()
         (Base._mapreduce,
          Tuple{typeof(area), typeof(+), Base.IndexLinear, typeof(shapes)}),
         (Base.mapreduce_impl,
-         Tuple{typeof(area), typeof(+), typeof(shapes), Int, Int}),
+         Tuple{typeof(area), typeof(+), typeof(shapes), Int, Int, Int}),
         (area, Tuple{Rect}),
         (area, Tuple{Circle}),
         (area, Tuple{Tri}),
