@@ -202,8 +202,9 @@ The hot function is often inlined. In that case its code is inside `main` (or
 demangled and uses Intel syntax; Go keeps its native output syntax.
 
 The native dumps require `objdump` and `nm` from binutils. See
-[DISASM.md](DISASM.md) for an annotated report of the timed loops and dispatch
-sequences for every variant.
+[DISASM.md](DISASM.md) for the three-shape `shapes` report and
+[DISASM4.md](DISASM4.md) for the four-shape `shapes4` report. Each contains the
+timed loops and dispatch sequences for every variant.
 
 ## Adding a language
 

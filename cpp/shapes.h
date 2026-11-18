@@ -19,4 +19,10 @@ struct Tri {
     const char *name() const { return "tri"; }
 };
 
+struct Square {
+    int s;
+    int area() const { return s * s; }
+    const char *name() const { return "square"; }
+};
+
 #endif

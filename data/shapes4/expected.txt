@@ -1,0 +1,6 @@
+rect 12
+circle 12
+rect 30
+tri 6
+square 25
+total 85

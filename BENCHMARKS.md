@@ -121,3 +121,9 @@ above provide the compiler-only baseline.
 - Keep the checksum live.
 - Use mixed shape order and at least one shuffled order when comparing branch
   behavior; the `4P-examples` fixed order is too predictable for that purpose.
+
+## Four-shape threshold
+
+`shapes4` mirrors the matrix with a fourth `Square` alternative (`square s`,
+area `s * s`). It exists to observe switch-lowering thresholds; see
+[DISASM4.md](DISASM4.md) for the generated dispatch code.
