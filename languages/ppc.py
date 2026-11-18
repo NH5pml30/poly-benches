@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 from ._cmake import build as build_cmake
+from ._disasm import native_disasm, object_files
 
 VARIANTS = ("union", "case", "c-switch", "c-vtable")
 _ROOT = Path(__file__).resolve().parents[1]
@@ -57,3 +58,13 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
 def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
     _, build_dir = _compiler_and_dir(out)
     return [str(build_dir / "bin" / f"{bench}-{variant}")]
+
+
+def disasm(
+    root: Path, out: Path, bench: str, variant: str, full: bool = False
+) -> str:
+    target = f"{bench}-{variant}"
+    _, build_dir = _compiler_and_dir(out)
+    return native_disasm(
+        build_dir / "bin" / target, object_files(build_dir, target), full
+    )

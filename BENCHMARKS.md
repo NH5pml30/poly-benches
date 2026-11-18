@@ -64,6 +64,14 @@ The matrix deliberately compares layout plus dispatch:
 Report variants separately. Do not present the difference as pure dispatch
 overhead unless layout-controlled variants are added later.
 
+## Disassembly
+
+`./bench.py disasm shapes --lang <lang>` dumps the machine code produced for
+each variant under `build/disasm/shapes/`. Native variants are filtered to the
+benchmark's own translation units; Julia dumps the JIT-emitted native code for
+the specializations that ran. Use the dumps to check whether a closed variant
+was inlined or an open variant kept an indirect call.
+
 ## Naming and runner model
 
 Variants are named after the scheme (`switch`, `vtable`, `variant`, `virtual`,

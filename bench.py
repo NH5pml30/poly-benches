@@ -34,7 +34,7 @@ def load_adapters():
         if info.name.startswith("_"):
             continue
         module = importlib.import_module(f"languages.{info.name}")
-        for attr in ("exists", "setup", "build", "command"):
+        for attr in ("exists", "setup", "build", "command", "disasm"):
             if not hasattr(module, attr):
                 raise RuntimeError(
                     f"language adapter languages/{info.name}.py is missing {attr}()"
@@ -79,6 +79,13 @@ def build(bench: str, lang: str, variant: str) -> None:
 
 def command(bench: str, lang: str, variant: str) -> list[str]:
     return ADAPTERS[lang].command(ROOT, BUILD, bench, variant)
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
 
 
 def checked_run(
@@ -190,6 +197,64 @@ def cmd_build(args) -> int:
     return failures
 
 
+def cmd_disasm(args) -> int:
+    rows = []
+    details = []
+    failures = 0
+
+    for bench in pick_benches(args.benches):
+        for lang in args.lang:
+            for variant in variants(lang, bench):
+                if not source_exists(lang, bench, variant):
+                    continue
+                label = f"{bench}/{lang}[{variant_label(variant)}]"
+                suffix = f"{lang}-{variant}.asm" if variant else f"{lang}.asm"
+                dest = args.out / bench / suffix
+                try:
+                    build(bench, lang, variant)
+                    text = ADAPTERS[lang].disasm(
+                        ROOT, BUILD, bench, variant, args.full
+                    )
+                    if not text.strip():
+                        raise BenchError("empty disassembly")
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    if not text.endswith("\n"):
+                        text += "\n"
+                    dest.write_text(text)
+                except (
+                    OSError,
+                    subprocess.CalledProcessError,
+                    RuntimeError,
+                    BenchError,
+                ) as exc:
+                    rows.append((bench, lang, variant, "error", ""))
+                    details.append(f"{label}: {exc}")
+                    failures += 1
+                    continue
+
+                rows.append(
+                    (bench, lang, variant, "ok", display_path(dest))
+                )
+
+    if not rows:
+        print(
+            "no implementations for selected benchmarks/languages",
+            file=sys.stderr,
+        )
+        return 1
+
+    print()
+    print(f"{'bench':<16} {'lang':<6} {'variant':<10} {'status':<8} path")
+    for bench, lang, variant, status, path in rows:
+        print(
+            f"{bench:<16} {lang:<6} {variant_label(variant):<10} "
+            f"{status:<8} {path}"
+        )
+    for detail in details:
+        print(f"\n{detail}")
+    return failures
+
+
 def cmd_run(args) -> int:
     target_ns = args.target_ms * 1_000_000
     rows = []
@@ -297,6 +362,29 @@ def main() -> int:
                 metavar="MS",
             )
         p.set_defaults(func=func)
+
+    p = sub.add_parser("disasm", help="build and dump benchmark machine code")
+    p.add_argument("benches", nargs="*", metavar="BENCH")
+    p.add_argument(
+        "--lang",
+        nargs="+",
+        choices=LANGS,
+        default=list(LANGS),
+        metavar="LANG",
+    )
+    p.add_argument(
+        "--out",
+        type=Path,
+        default=BUILD / "disasm",
+        metavar="DIR",
+        help="output directory (default: build/disasm)",
+    )
+    p.add_argument(
+        "--full",
+        action="store_true",
+        help="dump the whole executable instead of benchmark-owned code",
+    )
+    p.set_defaults(func=cmd_disasm)
 
     args = parser.parse_args()
     if getattr(args, "target_ms", 1) <= 0:

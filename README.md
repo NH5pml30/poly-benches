@@ -172,6 +172,37 @@ with the normal ecosystem commands and commit the lockfiles.
 selected implementation failed. Missing source files for a selected
 language/variant are skipped.
 
+## Disassembly dumps
+
+```sh
+./bench.py disasm shapes --lang c cpp
+./bench.py disasm --lang rust --full
+./bench.py disasm --out /tmp/asm
+```
+
+`disasm` builds each selected implementation, then writes machine code to
+`build/disasm/<bench>/<lang>-<variant>.asm` (`--out` changes the root). It
+prints a status/path table and exits non-zero if any dump failed.
+
+Native benchmarks (C, C++, PPC, Rust) are dumped from the linked executable,
+restricted to symbols defined by the benchmark target. Only benchmark-owned
+code is included; CRT/libc code is not. `--full` dumps the whole executable
+text section instead. Go uses `go tool objdump`; the default restricts output
+to the `main` package.
+
+Julia has no executable to disassemble. `Bench.dump_native` calls
+`InteractiveUtils.code_native` after the timed loop for the specializations
+that ran, writing Julia's JIT-emitted native code with instruction bytes. It
+dumps `total_area`, the `Base._mapreduce`/`Base.mapreduce_impl`
+specializations holding the hot loop, and the concrete `area` methods.
+`--full` is rejected for Julia.
+
+The hot function is often inlined. In that case its code is inside `main` (or
+`main.main`/`shapes_enum::main`) and the dump starts there. `objdump` output is
+demangled and uses Intel syntax; Go keeps its native output syntax.
+
+The native dumps require `objdump` and `nm` from binutils.
+
 ## Adding a language
 
 Add `languages/<name>.py` with:
@@ -182,6 +213,7 @@ def exists(root, bench, variant): ...
 def setup(root): ...
 def build(root, out, bench, variant): ...
 def command(root, out, bench, variant): ...
+def disasm(root, out, bench, variant, full=False): ...  # returns text
 ```
 
 The runner discovers it automatically and adds it to `--lang`.

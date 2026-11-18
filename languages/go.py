@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ._util import sh
+from ._util import sh, sh_output
 
 VARIANTS = ("switch", "iface")
 
@@ -31,3 +31,14 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
 
 def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
     return [str(out / "go" / f"{bench}-{variant}")]
+
+
+def disasm(
+    root: Path, out: Path, bench: str, variant: str, full: bool = False
+) -> str:
+    binary = out / "go" / f"{bench}-{variant}"
+    cmd = ["go", "tool", "objdump"]
+    if not full:
+        cmd.extend(["-s", r"^main\."])
+    cmd.append(str(binary))
+    return sh_output(cmd, cwd=root / "go")

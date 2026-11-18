@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ._disasm import rust_disasm
 from ._util import sh
 
 VARIANTS = ("enum", "dyn")
@@ -37,3 +38,11 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
 
 def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
     return [str(out / "rust" / "release" / f"{bench}-{variant}")]
+
+
+def disasm(
+    root: Path, out: Path, bench: str, variant: str, full: bool = False
+) -> str:
+    name = f"{bench}-{variant}"
+    crate = name.replace("-", "_")
+    return rust_disasm(out / "rust" / "release" / name, crate, full)

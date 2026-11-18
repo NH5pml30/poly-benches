@@ -61,6 +61,16 @@ function main()
     shapes = read_shapes(stdin)
     format_result(shapes)
     ns, acc = Bench.@measure iters total_area(shapes)
+    Bench.dump_native((
+        (total_area, Tuple{typeof(shapes)}),
+        (Base._mapreduce,
+         Tuple{typeof(area), typeof(+), Base.IndexLinear, typeof(shapes)}),
+        (Base.mapreduce_impl,
+         Tuple{typeof(area), typeof(+), typeof(shapes), Int, Int}),
+        (area, Tuple{Rect}),
+        (area, Tuple{Circle}),
+        (area, Tuple{Tri}),
+    ))
     Bench.report(ns, iters, acc)
 end
 
