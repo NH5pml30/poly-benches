@@ -5,6 +5,7 @@ for every `shapes` variant. It is generated from:
 
 ```sh
 ./bench.py disasm shapes
+./bench.py disasm shapes --lang ppc_llvm
 ```
 
 The dumps live under `build/disasm/shapes/` and are not committed. Raw dumps
@@ -23,6 +24,7 @@ Toolchains used for these dumps:
 | Rust | rustc 1.100.0, release |
 | Julia | Julia 1.13.4, JIT |
 | PPC | ppchibicc `296005e` |
+| PPC LLVM | ppchibicc `296005e`, LLVM 21.1.8, `--backend=llvm -O2` |
 
 All loops below were located by the timing calls in the dump
 (`clock_gettime`, `steady_clock::now`, `Instant::now`, or the Julia
@@ -47,6 +49,10 @@ All loops below were located by the timing calls in the dump
 | PPC | `c-vtable` | `total_area` | vtable load, slot `+8` | yes |
 | PPC | `case` | `total_area` | dispatch table, tag-indexed | yes |
 | PPC | `union` | `total_area` | dispatch table, tag-indexed | yes |
+| PPC LLVM | `c-switch` | `main` | inline tag compare chain | no |
+| PPC LLVM | `c-vtable` | `main` | vtable load, slot `+8` | yes |
+| PPC LLVM | `case` | `main` | dispatch table, tag-indexed | yes |
+| PPC LLVM | `union` | `main` | dispatch table, tag-indexed | yes |
 
 No compiler emitted a jump table for the three-kind tag switch. The closed
 variants use compare/branch chains. The open variants use a load of a
@@ -524,6 +530,70 @@ The `case` variant stores an array of pointers; the `union` variant stores the
 so the difference is layout (pointer indirection and cache footprint), not
 dispatch mechanism.
 
+## PPC LLVM
+
+These dumps come from ppchibicc's LLVM backend at `-O2`. The adapter defines
+`POLYBENCH_NO_VOLATILE` because the backend does not support `volatile`; the
+warmup sink is therefore non-volatile. LLVM inlines the timed loop into
+`main`, so unlike native ppchibicc there is no separate `total_area` frame to
+inspect. The standalone `total_area` symbol contains no dispatch or area
+arithmetic in the `c-switch` dumps.
+
+### `c-switch` — `ppc/shapes-c-switch/main.ppc`
+
+`main` performs the tag chain and area arithmetic directly:
+
+```asm
+40142b: mov    r10d,DWORD PTR [rdi]   ; kind
+40142e: cmp    r10d,0x2
+401432: je     ...                     ; TRI
+401434: cmp    r10d,0x1
+401438: je     ...                     ; CIRCLE
+40143a: xor    r9d,r9d
+40143d: test   r10d,r10d
+401440: jne    ...                     ; default
+401442: mov    r9d,DWORD PTR [rdi+0x8]
+401446: imul   r9d,DWORD PTR [rdi+0x4] ; RECT
+```
+
+### `c-vtable` — `ppc/shapes-c-vtable/main.ppc`
+
+The loop still does the two dependent loads and calls slot `+8`:
+
+```asm
+401430: mov    rdi,QWORD PTR [r14]   ; Shape*
+401433: mov    rax,QWORD PTR [rdi]   ; ->vt
+401436: call   QWORD PTR [rax+0x8]   ; vt->area
+```
+
+LLVM removes native ppchibicc's extra stack traffic around the expression.
+
+### `case` — `ppc/shapes-case/main.ppc`
+
+`main` keeps the generated handler table and indexes it by the hidden tag:
+
+```asm
+4014c0: mov    rdi,QWORD PTR [r13]    ; shapes[i]
+4014c4: mov    rax,QWORD PTR [rbp]    ; table base
+4014c8: movsxd rcx,DWORD PTR [rdi]    ; hidden tag
+4014cb: call   QWORD PTR [rax+rcx*8]  ; handler
+```
+
+### `union` — `ppc/shapes-union/main.ppc`
+
+The same table lookup, with the 32-byte inline object stride:
+
+```asm
+401a60: mov    rax,QWORD PTR [rbp]    ; table base
+401a64: movsxd rcx,DWORD PTR [r14]    ; hidden tag
+401a67: mov    rdi,r14
+401a6a: call   QWORD PTR [rax+rcx*8]  ; handler
+401a72: add    r14,0x20               ; sizeof(Shape)
+```
+
+The `case` variant stores pointers; `union` stores the 32-byte objects
+inline. Both use one 8-byte table slot per tag.
+
 ## Cross-variant call sites
 
 | Call | Table/slot | Receiver load |
@@ -534,6 +604,8 @@ dispatch mechanism.
 | Rust `dyn` | `[vtable+0x20]` | `(data, vtable)` |
 | PPC `c-vtable` | `[vt+8]` | `Shape *` |
 | PPC `case`/`union` | `table[tag]` | tag in object |
+| PPC LLVM `c-vtable` | `[vt+8]` | `Shape *` |
+| PPC LLVM `case`/`union` | `table[tag]` | tag in object |
 
 ## Notes
 
@@ -542,8 +614,12 @@ dispatch mechanism.
   matters.
 - The C, C++, and Rust closed variants are fully inlined. The dump therefore
   shows the loop inside `main` rather than a `total_area` symbol.
-- PPC is the exception: ppchibicc emits `total_area` and `shape_area` as
-  separate functions and calls them from `main`.
+- PPC is the exception: native ppchibicc emits `total_area` and `shape_area`
+  as separate functions and calls them from `main`.
+- PPC LLVM dumps use `ppchibicc --backend=llvm -O2`; the LLVM backend rejects
+  `volatile`, so the build defines `POLYBENCH_NO_VOLATILE`. LLVM inlines the
+  timed loop into `main`; the `c-switch` dump's standalone `total_area` has
+  no dispatch or area arithmetic.
 - Julia's `mapreduce_impl` is an internal Base API. The dump pins the 6-arg
   specialization by signature; a Julia version change can alter the loop
   structure.

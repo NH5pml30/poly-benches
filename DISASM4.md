@@ -16,6 +16,7 @@ square 5
 ```sh
 ./bench.py run shapes4
 ./bench.py disasm shapes4
+./bench.py disasm shapes4 --lang ppc_llvm
 ```
 
 Dumps are written to `build/disasm/shapes4/`. Toolchains are the same as for
@@ -29,6 +30,7 @@ Dumps are written to `build/disasm/shapes4/`. Toolchains are the same as for
 | Rust | rustc 1.100.0, release |
 | Julia | Julia 1.13.4, JIT |
 | PPC | ppchibicc `296005e` |
+| PPC LLVM | ppchibicc `296005e`, LLVM 21.1.8, `--backend=llvm -O2` |
 
 ## Summary
 
@@ -49,11 +51,16 @@ Dumps are written to `build/disasm/shapes4/`. Toolchains are the same as for
 | PPC | `c-vtable` | vtable slot `+8` | no |
 | PPC | `case` | `__ppc_ShapeArea_table[tag]` | function table |
 | PPC | `union` | `__ppc_ShapeArea_table[tag]` | function table |
+| PPC LLVM | `c-switch` | tag-indexed jump table | **yes** |
+| PPC LLVM | `c-vtable` | vtable slot `+8` | no |
+| PPC LLVM | `case` | `__ppc_ShapeArea_table[tag]` | function table |
+| PPC LLVM | `union` | `__ppc_ShapeArea_table[tag]` | function table |
 
 The jump-table threshold is visible across languages: C and Go still use
-compare chains at four alternatives, while Clang, rustc, and Julia switched to
-tag-indexed tables. Julia's abstract representation crosses its union-splitting
-limit at four subtypes and falls back to generic dispatch.
+compare chains at four alternatives, while Clang, rustc, Julia, and LLVM's
+PPC backend switched to tag-indexed tables. Julia's abstract representation
+crosses its union-splitting limit at four subtypes and falls back to generic
+dispatch.
 
 ## C
 
@@ -419,10 +426,62 @@ uses a `0x20` stride.
 The table now has four entries; the dispatch mechanism is unchanged from the
 three-shape benchmark.
 
+## PPC LLVM
+
+These dumps use ppchibicc's LLVM backend at `-O2` with
+`POLYBENCH_NO_VOLATILE`; the timed loops are inlined into `main`.
+
+### `c-switch`
+
+At four alternatives LLVM emits a relative jump table, unlike native PPC:
+
+```asm
+401485: mov    r10d,DWORD PTR [r8]        ; kind
+401488: cmp    r10,0x3
+40148c: ja     ...                        ; default
+40148e: movsxd r10,DWORD PTR [rdx+r10*4]
+401492: add    r10,rdx
+401495: jmp    r10
+```
+
+### `c-vtable`
+
+The vtable slot call remains, with the loop inlined into `main`:
+
+```asm
+401460: mov    rdi,QWORD PTR [r14]   ; Shape*
+401463: mov    rax,QWORD PTR [rdi]   ; ->vt
+401466: call   QWORD PTR [rax+0x8]   ; vt->area
+```
+
+### `case` and `union`
+
+Both still index the generated function table by the hidden tag; `union`
+uses a 0x20 object stride.
+
+```asm
+; case
+401500: mov    rdi,QWORD PTR [r13]
+401504: mov    rax,QWORD PTR [rbp]
+401508: movsxd rcx,DWORD PTR [rdi]
+40150b: call   QWORD PTR [rax+rcx*8]
+
+; union
+401ab0: mov    rax,QWORD PTR [rbp]
+401ab4: movsxd rcx,DWORD PTR [r14]
+401ab7: mov    rdi,r14
+401aba: call   QWORD PTR [rax+rcx*8]
+401ac2: add    r14,0x20
+```
+
+LLVM's four-case C `switch` crosses the jump-table threshold here; native
+ppchibicc does not. The table-driven PPC variants are otherwise unchanged.
+
 ## Takeaways
 
-- Four alternatives is enough for Clang, rustc, and Julia to use tag-indexed
-  jump tables, but not for GCC's C switch or Go's switch.
+- Four alternatives is enough for Clang, rustc, Julia, and LLVM's PPC backend
+  to use tag-indexed jump tables, but not for GCC's C switch, Go's switch, or
+  native ppchibicc.
 - C++ `switch` and `std::variant` end up with structurally identical dispatch:
   index load, 4-byte relative table lookup, `jmp`.
 - Julia `Union` uses a jump table, but only because the union remains small.
@@ -431,3 +490,5 @@ three-shape benchmark.
 - Virtual/interface/dynamic dispatch is unaffected by the fourth shape.
 - PPC `case`/`union` are explicit function-pointer tables in both the
   three-shape and four-shape benchmarks.
+- PPC LLVM is the exception within PPC: at four cases its C `switch` uses a
+  relative jump table, while native ppchibicc emits a compare chain.
