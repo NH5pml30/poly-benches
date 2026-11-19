@@ -65,6 +65,7 @@ A separate process cannot warm Julia's JIT. Julia does its warmup in-process.
 | C | `BENCH(iters, body)` macro | 1 |
 | PPC | same as C | 1 |
 | C++ | `BENCH(iters, body)` macro | 1 |
+| PPC (LLVM) | ppchibicc `--backend=llvm -O2` | 1 |
 | Rust | `polybench::bench!(iters, body)` macro | 1 |
 | Julia | `Bench.@measure iters body` macro | 2 |
 | Go | manual loop + `bench.Report` | 1 |
@@ -105,6 +106,19 @@ Compiler resolution order:
 1. `PPCHIBICC=/path/to/ppchibicc`
 2. `ppchibicc` on `PATH`
 3. `../pp-chibicc/bin/ppchibicc` relative to this repository
+
+The same sources can be built through ppchibicc's LLVM backend:
+
+```sh
+./bench.py run shapes --lang ppc_llvm
+./bench.py disasm shapes4 --lang ppc_llvm
+```
+
+`ppc_llvm` uses `--backend=llvm -O2`; it finds `opt`/`llc` from
+`PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
+versioned tools such as `opt-21`/`llc-21`. The LLVM backend currently rejects
+`volatile`, so this adapter defines `POLYBENCH_NO_VOLATILE` and
+`common/bench.h` uses a non-volatile sink.
 
 The `shapes` benchmark is a real PPC polymorphic program, not a C switch. It
 declares a generalization and generalized functions, then supplies one
@@ -154,6 +168,7 @@ Benchmarks are not CPU-pinned.
 - Rust: `cargo fetch`
 - Julia: `Pkg.instantiate()`
 - C/C++/PPC: no-op
+- PPC LLVM: `opt` and `llc` (or `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`)
 
 Toolchains are prerequisites and are not installed by the runner. Add packages
 with the normal ecosystem commands and commit the lockfiles.

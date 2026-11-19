@@ -4,7 +4,11 @@
 #include <stdio.h>
 #include <time.h>
 
+#ifdef POLYBENCH_NO_VOLATILE
+static long long polybench_sink;
+#else
 static volatile long long polybench_sink;
+#endif
 
 static inline long long polybench_ns(struct timespec a, struct timespec b) {
     return (long long)(b.tv_sec - a.tv_sec) * 1000000000LL

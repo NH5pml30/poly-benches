@@ -102,15 +102,20 @@ selects languages; all available variants for the selected language run.
 
 ## Compiler variants
 
-PPC currently defaults to `ppchibicc`:
+The native PPC adapter (`--lang ppc`) uses `ppchibicc`:
 
 1. `PPCHIBICC` environment variable
 2. `ppchibicc` on `PATH`
 3. `../pp-chibicc/bin/ppchibicc`
 
-The llvm-based PPC compiler will be added later as a separate adapter/compiler
-variant. Both compilers should compile the same PPC sources; the C variants
-above provide the compiler-only baseline.
+`--lang ppc_llvm` compiles the same PPC sources through ppchibicc's LLVM
+backend (`--backend=llvm -O2`). It requires `opt` and `llc`; discovery uses
+`PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
+versioned tools (for example `opt-21`/`llc-21`).
+
+The LLVM backend does not support `volatile` types yet, so the adapter builds
+with `-DPOLYBENCH_NO_VOLATILE`; `common/bench.h` then uses a non-volatile sink.
+The C variants above still provide the compiler-only baseline.
 
 ## Measurement rules
 
