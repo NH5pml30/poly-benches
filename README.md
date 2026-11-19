@@ -67,16 +67,16 @@ A separate process cannot warm Julia's JIT. Julia does its warmup in-process.
 | C++ | `BENCH(iters, body)` macro | 1 |
 | Rust | `polybench::bench!(iters, body)` macro | 1 |
 | Julia | `Bench.@measure iters body` macro | 2 |
-| Go | `bench.Run(iters, body)` callback | 1 |
+| Go | manual loop + `bench.Report` | 1 |
 
 The macros splice the body into the warmup and measured loops, so the body
 appears once in source and there is no harness call in the measured loop.
 Warmup evaluates the body before timing, so benchmark bodies should be
 side-effect-free.
 
-Go has no macros. `bench.Run` adds one callback call per iteration; it is the
-supported convenience path. For strict measurements, write the loop manually
-and call `bench.Report`:
+Go has no macros. The Go benchmarks use the manual loop below; this lets the
+compiler inline `totalArea` and `Area` into the timed loop. `bench.Run` remains
+available as a convenience path, but adds one callback call per iteration.
 
 ```go
 bench.Keep(totalArea(shapes))

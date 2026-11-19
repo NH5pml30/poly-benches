@@ -37,8 +37,8 @@ All loops below were located by the timing calls in the dump
 | C++ | `switch` | `main` | tag compare chain | no |
 | C++ | `variant` | `main` | `std::variant` index compare chain | no |
 | C++ | `virtual` | `main` | vtable load, slot `+0x18` | yes |
-| Go | `switch` | `main.main.func1` | tag compare chain | no |
-| Go | `iface` | `main.main.func1` | itab load, slot `+0x18` | yes |
+| Go | `switch` | `main.main` | tag compare chain | no |
+| Go | `iface` | `main.main` | itab load, slot `+0x18` | yes |
 | Rust | `enum` | `shapes_enum::main` | discriminant compare chain | no |
 | Rust | `dyn` | `shapes_dyn::main` | fat-pointer vtable load, slot `+0x20` | yes |
 | Julia | `union` | `mapreduce_impl` (6-arg) | inline tag byte compare chain | no |
@@ -220,40 +220,33 @@ loop).
 
 ### `switch` — `go/cmd/shapes-switch/main.go`
 
-The timed closure is `main.main.func1`; `totalArea` is inlined into it.
+The timed loop is in `main.main`; `totalArea` and `Shape.Area` are inlined.
 `Shape` is a 48-byte struct with the tag at offset 0. The value receiver
-`Area()` forces a 48-byte copy of the element into the call frame.
+`Area()` forces a 48-byte copy of the element into the main frame. There is no
+callback in the timed loop.
 
 ```asm
-main.go:54  0x49edc0  TESTQ DX, DX        ; remaining elements
-main.go:54  0x49edc3  JLE   0x49ee3f
-main.go:54  0x49edc5  LEAQ  0(SP), AX
-main.go:54  0x49edc9  MOVUPS 0(CX), X14    ; copy Shape (48 bytes)
-main.go:54  0x49edcd  MOVUPS X14, 0(AX)
-main.go:54  0x49edd1  MOVUPS 0x10(CX), X14
-main.go:54  0x49edd6  MOVUPS X14, 0x10(AX)
-main.go:54  0x49eddb  MOVUPS 0x20(CX), X14
-main.go:54  0x49ede0  MOVUPS X14, 0x20(AX)
-main.go:41  0x49ede5  MOVZX  0(SP), AX      ; s.kind
-main.go:42  0x49ede9  TESTL  AL, AL
-main.go:42  0x49edeb  JNE    0x49ee00       ; not RECT
-main.go:43  0x49eded  MOVQ   0x8(SP), AX    ; RECT: w
-main.go:43  0x49edf2  MOVQ   0x10(SP), SI   ;       h
-main.go:43  0x49edf7  IMULQ  SI, AX
+main.go:101 0x49ec65  CALL   time.Now
+main.go:103 0x49ec8f  TESTQ  DX, DX        ; remaining iterations
+main.go:103 0x49ec92  JLE    0x49ed45
+main.go:55  0x49ecad  TESTQ  R8, R8        ; remaining shapes
+main.go:55  0x49ecb0  JLE    0x49ec83
+main.go:55  0x49ecb2  LEAQ   0x78(SP), R13
+main.go:55  0x49ecb7  MOVUPS 0(DI), X14      ; copy Shape (48 bytes)
 ...
-main.go:44  0x49ee00  CMPL   AL, $0x1
-main.go:44  0x49ee02  JNE    0x49ee13       ; not CIRCLE
-main.go:45  0x49ee04  MOVQ   0x18(SP), SI   ; CIRCLE: r
-main.go:45  0x49ee09  IMULQ  SI, SI
-main.go:45  0x49ee0d  LEAQ   0(SI)(SI*2), AX ; *3
+main.go:42  0x49ecd4  MOVZX  0x78(SP), R13  ; s.kind
+main.go:43  0x49ecda  TESTL  R13, R13
+main.go:44  0x49ecef  IMULQ  R15, R13       ; RECT: w*h
 ...
-main.go:46  0x49ee13  CMPL   AL, $0x2
-main.go:46  0x49ee15  JNE    0x49ee38       ; TRI
-main.go:47  0x49ee17  MOVQ   0x20(SP), SI   ; TRI: a
-main.go:47  0x49ee1c  MOVQ   0x28(SP), DI   ;      b
-main.go:47  0x49ee21  IMULQ  SI, DI
+main.go:45  0x49ecf5  CMPL   R13, $0x1
+main.go:46  0x49ed03  IMULQ  R15, R15       ; CIRCLE: r*r
+main.go:46  0x49ed07  LEAQ   0(R15)(R15*2), R13 ; *3
 ...
-main.go:55  0x49edb8  ADDQ   AX, BX         ; accumulate
+main.go:47  0x49ed0d  CMPL   R13, $0x2
+main.go:48  0x49ed23  IMULQ  R13, R15       ; TRI: a*b
+...
+main.go:104 0x49ec83  ADDQ   R11, SI        ; accumulate
+main.go:106 0x49ed4a  CALL   time.Since
 ```
 
 The switch is a tag compare chain. The 48-byte copy is visible in the loop; a
@@ -261,27 +254,23 @@ pointer-based Go variant would avoid it.
 
 ### `iface` — `go/cmd/shapes-iface/main.go`
 
-`totalArea` is inlined into `main.main.func1`. An interface value is an
-`(itab, data)` pair; `Area` is the first method in the itab's function table,
-at `itab+0x18`.
+The timed loop is in `main.main`; `totalArea` is inlined into it. An interface
+value is an `(itab, data)` pair; `Area` is the first method in the itab's
+function table, at `itab+0x18`.
 
 ```asm
-main.go:35  0x49f036  XORL   AX, AX
-main.go:35  0x49f038  JMP    0x49f06f
-main.go:35  0x49f03a  MOVQ   DX, 0x10(SP)    ; iterations
-main.go:35  0x49f03f  MOVQ   AX, 0x8(SP)     ; accumulator
-main.go:35  0x49f044  MOVQ   CX, 0x18(SP)    ; interface pair
-main.go:35  0x49f049  MOVQ   0x8(CX), AX     ; data pointer
-main.go:35  0x49f04d  MOVQ   0(CX), CX       ; itab
-main.go:36  0x49f050  MOVQ   0x18(CX), CX    ; itab->Fun[0] == Area
-main.go:36  0x49f054  CALL   CX              ; Area(data)
-main.go:35  0x49f056  MOVQ   0x18(SP), CX
-main.go:35  0x49f05b  ADDQ   $0x10, CX       ; next interface value
-main.go:35  0x49f05f  MOVQ   0x8(SP), DX
-main.go:36  0x49f064  ADDQ   DX, AX          ; accumulate
-main.go:35  0x49f06c  DECQ   DX
-main.go:35  0x49f06f  TESTQ  DX, DX
-main.go:35  0x49f072  JG     0x49f03a
+main.go:82  0x49eea9  CALL   time.Now
+main.go:84  0x49eeeb  TESTQ  DX, DX        ; remaining iterations
+main.go:84  0x49eef3  JLE    0x49ef8f
+main.go:36  0x49ef0c  MOVQ   R8, 0xb0(SP)
+main.go:36  0x49ef21  MOVQ   0x8(DI), AX     ; data pointer
+main.go:36  0x49ef25  MOVQ   0(DI), CX       ; itab
+main.go:37  0x49ef28  MOVQ   0x18(CX), CX    ; itab->Fun[0] == Area
+main.go:37  0x49ef2c  CALL   CX              ; Area(data)
+main.go:36  0x49ef36  ADDQ   $0x10, DI       ; next interface value
+...
+main.go:85  0x49eedf  ADDQ   R12, SI        ; accumulate
+main.go:87  0x49ef8f  CALL   time.Since
 ```
 
 No tag test is emitted in the loop: the itab lookup and indirect call replace

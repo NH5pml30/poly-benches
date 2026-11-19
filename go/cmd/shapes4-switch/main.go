@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"polybench/bench"
 )
@@ -104,7 +105,12 @@ func main() {
 	}
 
 	formatResult(shapes)
-	bench.Run(iters, func() int64 {
-		return totalArea(shapes)
-	})
+	bench.Keep(totalArea(shapes))
+
+	start := time.Now()
+	var sum int64
+	for range iters {
+		sum += totalArea(shapes)
+	}
+	bench.Report(time.Since(start).Nanoseconds(), int64(iters), sum)
 }

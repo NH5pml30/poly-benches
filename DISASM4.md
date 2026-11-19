@@ -203,54 +203,54 @@ does not change the call sequence.
 ### `switch`
 
 Go still uses a compare chain for four kinds. `Shape` grows to 56 bytes; the
-value receiver copies the whole struct into the closure frame.
+value receiver copies the whole struct into the main frame. The timed loop is
+in `main.main`; `totalArea` and `Shape.Area` are inlined, with no callback.
 
 ```asm
-main.go:60  0x49eee0  TESTQ DX, DX
-main.go:60  0x49eee9  LEAQ 0(SP), AX
-main.go:60  0x49eeed  MOVUPS 0(CX), X14
-main.go:60  0x49eef1  MOVUPS X14, 0(AX)
-main.go:60  0x49eef5  MOVUPS 0x10(CX), X14
-main.go:60  0x49eefa  MOVUPS X14, 0x10(AX)
-main.go:60  0x49eeff  MOVUPS 0x20(CX), X14
-main.go:60  0x49ef04  MOVUPS X14, 0x20(AX)
-main.go:60  0x49ef09  MOVUPS 0x28(CX), X14
-main.go:60  0x49ef0e  MOVUPS X14, 0x28(AX)
-main.go:45  0x49ef13  MOVZX 0(SP), AX       ; kind
-main.go:45  0x49ef17  CMPL AL, $0x1
-main.go:48  0x49ef19  JA 0x49ef40
-main.go:46  0x49ef1b  TESTL AL, AL
-main.go:46  0x49ef1d  JNE 0x49ef2f         ; CIRCLE
-main.go:47  0x49ef1f  MOVQ 0x8(SP), AX      ; RECT: w
-main.go:47  0x49ef24  MOVQ 0x10(SP), SI     ;       h
-main.go:47  0x49ef29  IMULQ SI, AX
+main.go:110 0x49edb3  CALL   time.Now
+main.go:112 0x49ede0  TESTQ  DX, DX        ; remaining iterations
+main.go:112 0x49ede3  JLE    0x49eeb8
+main.go:61  0x49ee00  TESTQ  R8, R8        ; remaining shapes
+main.go:61  0x49ee03  JLE    0x49edd1
+main.go:61  0x49ee05  LEAQ   0x78(SP), R13
+main.go:61  0x49ee0a  MOVUPS 0(DI), X14      ; copy Shape (56 bytes)
 ...
-main.go:50  0x49ef40  CMPL AL, $0x2
-main.go:50  0x49ef42  JNE 0x49ef65
-main.go:51  0x49ef44  MOVQ 0x20(SP), SI     ; TRI: a
-main.go:51  0x49ef49  MOVQ 0x28(SP), DI     ;      b
+main.go:46  0x49ee31  MOVZX  0x78(SP), R13  ; kind
+main.go:46  0x49ee37  CMPL   R13, $0x1
+main.go:49  0x49ee3b  JA     0x49ee6d       ; SQUARE or invalid
+main.go:47  0x49ee40  TESTL  R13, R13
+main.go:48  0x49ee55  IMULQ  R15, R13       ; RECT: w*h
 ...
-main.go:52  0x49ef65  CMPL AL, $0x3
-main.go:52  0x49ef67  JNE 0x49ef77
-main.go:53  0x49ef69  MOVQ 0x30(SP), AX     ; SQUARE: s
-main.go:53  0x49ef6e  IMULQ AX, AX
+main.go:51  0x49ee6d  CMPL   R13, $0x2
+main.go:52  0x49ee83  IMULQ  R15, R13       ; TRI: a*b
+...
+main.go:53  0x49ee99  CMPL   R13, $0x3
+main.go:54  0x49eea7  IMULQ  R13, R13       ; SQUARE: s*s
+...
+main.go:62  0x49edf8  ADDQ   R13, R11       ; accumulate
+main.go:115 0x49eec0  CALL   time.Since
 ```
 
 No indirect jump appears in the function.
 
 ### `iface`
 
-The interface loop is unchanged: `(itab, data)` pair, `Area` at `itab+0x18`.
+The timed loop is in `main.main`; `totalArea` is inlined. The interface
+representation is unchanged: `(itab, data)` pair, `Area` at `itab+0x18`.
 
 ```asm
-main.go:40  0x49f13a  MOVQ DX, 0x10(SP)
-main.go:40  0x49f13f  MOVQ AX, 0x8(SP)
-main.go:40  0x49f144  MOVQ CX, 0x18(SP)
-main.go:40  0x49f149  MOVQ 0x8(CX), AX     ; data
-main.go:40  0x49f14d  MOVQ 0(CX), CX       ; itab
-main.go:41  0x49f150  MOVQ 0x18(CX), CX    ; Area
-main.go:41  0x49f154  CALL CX
-main.go:40  0x49f15b  ADDQ $0x10, CX
+main.go:90  0x49efa9  CALL   time.Now
+main.go:92  0x49efeb  TESTQ  DX, DX        ; remaining iterations
+main.go:92  0x49eff3  JLE    0x49f08f
+main.go:41  0x49f00c  MOVQ   R8, 0xb0(SP)
+main.go:41  0x49f021  MOVQ   0x8(DI), AX     ; data
+main.go:41  0x49f025  MOVQ   0(DI), CX       ; itab
+main.go:42  0x49f028  MOVQ   0x18(CX), CX    ; Area
+main.go:42  0x49f02c  CALL   CX
+main.go:41  0x49f036  ADDQ   $0x10, DI
+...
+main.go:93  0x49efdf  ADDQ   R12, SI        ; accumulate
+main.go:95  0x49f08f  CALL   time.Since
 ```
 
 ## Rust
