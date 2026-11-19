@@ -9,7 +9,7 @@ bench.py                    runner
 languages/                  per-language build/run adapters
 common/bench.h              C + PPC benchmark macro
 common/bench.hpp            C++ benchmark macro
-scripts/cpu-setup.sh        root-only governor/turbo setup
+scripts/cpu-setup.sh        root-only CPU max-frequency setup
 
 data/<bench>/input.txt      stdin
 data/<bench>/expected.txt   exact expected stdout
@@ -145,18 +145,27 @@ yet; it will be added as a separate compiler variant.
 
 ## CPU frequency setup
 
-Set the performance governor and optionally disable turbo/boost:
+The script sets the performance governor, disables turbo/boost, and pins every
+CPU to its reported maximum:
 
 ```sh
 sudo scripts/cpu-setup.sh
-sudo scripts/cpu-setup.sh --no-turbo
 sudo scripts/cpu-setup.sh --dry-run
 ```
 
-The script sets every available `scaling_governor` to `performance`, sets
+It sets every available `scaling_governor` to `performance`, sets
 `energy_performance_preference=performance` when the driver exposes it, and
-optionally disables Intel turbo or AMD boost. It writes sysfs directly and
-requires root. Containers or VMs may not expose `cpufreq` or turbo controls.
+disables Intel turbo or AMD boost. It then writes each policy's
+`scaling_max_freq` and `scaling_min_freq` to `cpuinfo_max_freq`, reads the
+values back, and exits nonzero if the kernel does not accept the pin.
+
+There is no turbo-enabled mode. There is also no separate no-boost maximum
+file on `amd-pstate`; with turbo disabled the hardware may sustain a lower
+frequency even when the policy requests the reported maximum. The pin persists
+until changed; the script has no automatic restore.
+
+The script writes sysfs directly and requires root. Containers or VMs may not
+expose `cpufreq` or turbo controls.
 
 Benchmarks are not CPU-pinned.
 
