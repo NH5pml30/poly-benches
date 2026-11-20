@@ -4,13 +4,11 @@ import os
 import subprocess
 from pathlib import Path
 
-from ._util import sh
-
-VARIANTS = ("union", "abstract")
+from ._util import discovered_variants, sh
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return list(VARIANTS)
+    return discovered_variants(root / "julia", bench, ".jl")
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:

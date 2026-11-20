@@ -253,6 +253,11 @@ def disasm(root, out, bench, variant, full=False): ...  # returns text
 
 The runner discovers it automatically and adds it to `--lang`.
 
+Adapters normally derive the variant list from their source tree with
+`_util.discovered_variants(directory, bench, suffix)`. `exists()` already
+treats that tree as authoritative, so a hand-written scheme list is a second
+copy that drifts when directories are renamed.
+
 ## Adding a benchmark
 
 Create `data/<name>/input.txt`, `data/<name>/expected.txt`, and the language

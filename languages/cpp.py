@@ -4,13 +4,11 @@ from pathlib import Path
 
 from ._cmake import build as build_cmake
 from ._disasm import native_disasm, object_files
-
-SCHEMES = ("switch", "variant", "virtual")
-VARIANTS = tuple(f"{scheme}-{tu}" for scheme in SCHEMES for tu in ("same", "split"))
+from ._util import discovered_variants
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return list(VARIANTS)
+    return discovered_variants(root / "cpp", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:

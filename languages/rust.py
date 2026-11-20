@@ -3,13 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from ._disasm import rust_disasm
-from ._util import sh
-
-VARIANTS = ("enum", "dyn")
+from ._util import discovered_variants, sh
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return list(VARIANTS)
+    return discovered_variants(root / "rust" / "src" / "bin", bench, ".rs")
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:

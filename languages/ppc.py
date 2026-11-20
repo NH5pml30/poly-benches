@@ -7,9 +7,8 @@ from pathlib import Path
 
 from ._cmake import build as build_cmake
 from ._disasm import native_disasm, object_files
+from ._util import discovered_variants
 
-SCHEMES = ("union", "case", "c-switch", "c-vtable")
-VARIANTS = tuple(f"{scheme}-{tu}" for scheme in SCHEMES for tu in ("same", "split"))
 _ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -37,7 +36,7 @@ def _compiler_and_dir(out: Path) -> tuple[str, Path]:
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return list(VARIANTS)
+    return discovered_variants(root / "ppc", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:

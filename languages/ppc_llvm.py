@@ -9,10 +9,8 @@ from pathlib import Path
 
 from ._disasm import native_disasm
 from ._util import sh
-from .ppc import VARIANTS as PPC_VARIANTS
-from .ppc import _compiler
+from .ppc import _compiler, variants as ppc_variants
 
-VARIANTS = PPC_VARIANTS
 _OPT = "-O2"
 
 
@@ -66,7 +64,7 @@ def _build_dir(out: Path) -> tuple[Path, Path, str, str]:
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return list(PPC_VARIANTS)
+    return ppc_variants(root, bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:

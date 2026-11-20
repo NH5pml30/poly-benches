@@ -2,13 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ._util import sh, sh_output
-
-VARIANTS = ("switch", "iface")
+from ._util import discovered_variants, sh, sh_output
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return list(VARIANTS)
+    return discovered_variants(root / "go" / "cmd", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
