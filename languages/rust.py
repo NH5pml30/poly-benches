@@ -5,8 +5,7 @@ from pathlib import Path
 from ._disasm import rust_disasm
 from ._util import sh
 
-SCHEMES = ("enum", "dyn")
-VARIANTS = tuple(f"{scheme}-{tu}" for scheme in SCHEMES for tu in ("same", "split"))
+VARIANTS = ("enum", "dyn")
 
 
 def variants(root: Path, bench: str) -> list[str]:

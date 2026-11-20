@@ -30,8 +30,8 @@ library sum type.
 | C++ | `switch`: manual `enum` + `union` + `switch` | `same`, `split` | inline `struct Shape shapes[N]` |
 | C++ | `variant`: `std::variant` + `std::visit` | `same`, `split` | inline `std::vector<Shape>` |
 | C++ | `virtual`: virtual method | `same`, `split` | pointer array |
-| Rust | `enum`: `enum` + `match` | `same`, `split` | inline `Vec<Shape>` |
-| Rust | `dyn`: `dyn Trait` | `same`, `split` | `Vec<Box<dyn Shape>>` |
+| Rust | `enum`: `enum` + `match` | — | inline `Vec<Shape>` |
+| Rust | `dyn`: `dyn Trait` | — | `Vec<Box<dyn Shape>>` |
 | Go | `switch`: kind-tagged struct + `switch` | — | inline `[]Shape` |
 | Go | `iface`: interface method | — | `[]Shape` interface |
 | Julia | `union`: `Vector{Union{...}}` + methods | — | inline union vector |
@@ -53,11 +53,11 @@ All variants in this matrix are implemented at the source paths listed below.
 
 ## Translation-unit variants
 
-Native schemes are built in two arrangements. The suffix is part of the
-variant name:
+C, C++, and PPC schemes are built in two arrangements. The suffix is part of
+the variant name:
 
 - `-same`: the dispatch layer is textually in the benchmark translation unit
-  (`main.c`/`main.cpp`/`main.ppc`, or the same Rust crate as the timed loop);
+  (`main.c`/`main.cpp`/`main.ppc`);
 - `-split`: the dispatch layer is compiled as a second translation unit, and
   `main` keeps only parsing, `total_area`, and `BENCH`.
 
@@ -66,17 +66,16 @@ itself is not moved across the boundary. Only the per-shape dispatch
 (`shape_area`, `ShapeArea<>` handlers, `area()` bodies) moves.
 
 The sources are duplicated on purpose: each arrangement is a standalone
-directory (`.c`/`.cpp`/`.ppc`) or file (Rust), so a variant can be read and
-changed without a build-system switch. C and C++ use `-O3 -DNDEBUG` without
-LTO; LTO would erase the boundary and is not used.
+directory, so a variant can be read and changed without a build-system switch.
+C and C++ use `-O3 -DNDEBUG` without LTO; LTO would erase the boundary and is
+not used.
 
-Rust has no file-level translation units. `enum-split` is the same single
-crate/bin as `enum-same`, but `area()`/`name()` carry `#[inline(never)]`; that
-is the only reliable way to stop rustc from inlining the dispatch body at
-`-O3`. Without the attribute even a separate library crate is inlined back into
-the caller, so a crate split adds ceremony (and GOT-indirect calls) without a
-cleaner measurement. `dyn-split` is source-identical to `dyn-same`: dyn
-dispatch is already indirect, so there is nothing to keep out of line.
+Rust has no translation-unit variants in this matrix. rustc inlines crate-wide
+at `-O3`; a separate library crate did not stop it. `#[inline(never)]` forbids
+inlining but does not create a translation-unit boundary (the call can still be
+specialized), and it made the crate-split call GOT-indirect rather than a plain
+cross-unit call. That measures an inlining switch, not the same axis as C/C++
+or PPC, so Rust keeps the plain `enum`/`dyn` variants.
 
 PPC `case`/`union` currently use open (non-`const`) generalizations. For open
 types ppchibicc disables its local closed-family catalog, so `-same` and
@@ -127,10 +126,8 @@ cpp/shapes-variant-same/main.cpp
 cpp/shapes-variant-split/{main.cpp,shape-area.cpp,shape-area.h,shapes.cpp,shapes.h}
 cpp/shapes-virtual-same/main.cpp
 cpp/shapes-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
-rust/src/bin/shapes-enum-same.rs
-rust/src/bin/shapes-enum-split.rs
-rust/src/bin/shapes-dyn-same.rs
-rust/src/bin/shapes-dyn-split.rs
+rust/src/bin/shapes-enum.rs
+rust/src/bin/shapes-dyn.rs
 go/cmd/shapes-switch/main.go
 go/cmd/shapes-iface/main.go
 julia/shapes-union.jl

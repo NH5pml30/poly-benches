@@ -30,12 +30,11 @@ A benchmark can have several implementation variants in one language. See
 [BENCHMARKS.md](BENCHMARKS.md) for the current polymorphism schemes; `list`
 prints them under each language.
 
-Native variants also come in two translation-unit arrangements: `-same` keeps
-the dispatch layer in the benchmark TU, `-split` compiles it as a second TU.
-The sources are duplicated per variant; there is no build-system switch. Rust
-has no file-level TU, so its `-split` variant marks the dispatch methods
-`#[inline(never)]` instead (see [BENCHMARKS.md](BENCHMARKS.md)). Go and Julia
-have no such axis.
+C, C++, and PPC variants also come in two translation-unit arrangements:
+`-same` keeps the dispatch layer in the benchmark TU, `-split` compiles it as a
+second TU. The sources are duplicated per variant; there is no build-system
+switch. Rust, Go, and Julia have no such axis; see
+[BENCHMARKS.md](BENCHMARKS.md) for the Rust rationale.
 
 ## Benchmark protocol
 
