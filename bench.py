@@ -315,12 +315,12 @@ def cmd_run(args) -> int:
 
     print()
     print(
-        f"{'bench':<16} {'lang':<6} {'variant':<18} {'status':<8} "
+        f"{'bench':<16} {'lang':<10} {'variant':<18} {'status':<8} "
         f"{'iters':>12} {'ns/iter':>12}"
     )
     for bench, lang, variant, status, iters, ns_per_iter in rows:
         print(
-            f"{bench:<16} {lang:<6} {variant_label(variant):<18} "
+            f"{bench:<16} {lang:<10} {variant_label(variant):<18} "
             f"{status:<8} {iters:>12} {ns_per_iter:>12}"
         )
     for detail in details:

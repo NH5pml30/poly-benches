@@ -264,3 +264,72 @@ Create `data/<name>/input.txt`, `data/<name>/expected.txt`, and the language
 sources. C/C++/PPC also need a directory under their language folder; the CMake
 target name is `<bench>-<variant>`. Go/Rust/Julia use the conventional paths
 shown above.
+
+## Example of a real execution report
+```
+bench            lang       variant            status          iters      ns/iter
+shapes           c          switch-same        ok          100000000          3.3
+shapes           c          switch-split       ok          100000000          6.6
+shapes           c          vtable-same        ok           95680824         12.0
+shapes           c          vtable-split       ok           83062100         12.0
+shapes           cpp        switch-same        ok          100000000          4.9
+shapes           cpp        switch-split       ok          100000000          7.4
+shapes           cpp        variant-same       ok          100000000          3.6
+shapes           cpp        variant-split      ok          100000000          7.4
+shapes           cpp        virtual-same       ok          100000000          7.8
+shapes           cpp        virtual-split      ok          100000000          8.0
+shapes           go         iface              ok           95891738         10.3
+shapes           go         switch             ok          100000000          5.8
+shapes           julia      abstract           ok          100000000          6.6
+shapes           julia      union              ok          100000000          4.8
+shapes           ppc        c-switch-same      ok           18085160         54.9
+shapes           ppc        c-switch-split     ok           18818694         52.7
+shapes           ppc        c-vtable-same      ok           17351079         56.7
+shapes           ppc        c-vtable-split     ok           17931457         56.6
+shapes           ppc        case-same          ok           16783839         59.0
+shapes           ppc        case-split         ok           16888970         57.9
+shapes           ppc        union-same         ok           17048694         57.9
+shapes           ppc        union-split        ok           17008199         58.6
+shapes           ppc_llvm   c-switch-same      ok          100000000          3.6
+shapes           ppc_llvm   c-switch-split     ok          100000000          6.6
+shapes           ppc_llvm   c-vtable-same      ok          100000000          7.9
+shapes           ppc_llvm   c-vtable-split     ok          100000000          7.9
+shapes           ppc_llvm   case-same          ok          100000000          8.0
+shapes           ppc_llvm   case-split         ok          100000000          8.2
+shapes           ppc_llvm   union-same         ok          100000000          7.3
+shapes           ppc_llvm   union-split        ok          100000000          7.6
+shapes           rust       dyn                ok          100000000          7.8
+shapes           rust       enum               ok          100000000          4.0
+shapes4          c          switch-same        ok          100000000          5.4
+shapes4          c          switch-split       ok          100000000          9.8
+shapes4          c          vtable-same        ok          100000000          9.8
+shapes4          c          vtable-split       ok          100000000          9.7
+shapes4          cpp        switch-same        ok          100000000          6.2
+shapes4          cpp        switch-split       ok           65631112         15.3
+shapes4          cpp        variant-same       ok          100000000          8.6
+shapes4          cpp        variant-split      ok           70223954         14.3
+shapes4          cpp        virtual-same       ok          100000000          9.9
+shapes4          cpp        virtual-split      ok           92682700         10.8
+shapes4          go         iface              ok           73185124         13.6
+shapes4          go         switch             ok          100000000          8.1
+shapes4          julia      abstract           ok            6220900        160.5
+shapes4          julia      union              ok          100000000          6.7
+shapes4          ppc        c-switch-same      ok           15876374         61.2
+shapes4          ppc        c-switch-split     ok           16257116         61.8
+shapes4          ppc        c-vtable-same      ok           13790733         65.6
+shapes4          ppc        c-vtable-split     ok           14731532         66.0
+shapes4          ppc        case-same          ok           13904633         71.8
+shapes4          ppc        case-split         ok           13649075         72.1
+shapes4          ppc        union-same         ok           13792243         68.3
+shapes4          ppc        union-split        ok           13669591         74.5
+shapes4          ppc_llvm   c-switch-same      ok          100000000          8.1
+shapes4          ppc_llvm   c-switch-split     ok           70384378         14.1
+shapes4          ppc_llvm   c-vtable-same      ok          100000000          9.4
+shapes4          ppc_llvm   c-vtable-split     ok          100000000          9.5
+shapes4          ppc_llvm   case-same          ok           97683971          9.9
+shapes4          ppc_llvm   case-split         ok           99794782          9.9
+shapes4          ppc_llvm   union-same         ok           90975180         11.1
+shapes4          ppc_llvm   union-split        ok           89833724         11.1
+shapes4          rust       dyn                ok           89026052         11.0
+shapes4          rust       enum               ok          100000000          6.0
+```
