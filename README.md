@@ -30,6 +30,11 @@ A benchmark can have several implementation variants in one language. See
 [BENCHMARKS.md](BENCHMARKS.md) for the current polymorphism schemes; `list`
 prints them under each language.
 
+Native variants also come in two translation-unit arrangements: `-same` keeps
+the dispatch layer in the benchmark TU, `-split` compiles it as a second TU.
+The sources are duplicated per variant; there is no build-system switch. Go and
+Julia have no such axis.
+
 ## Benchmark protocol
 
 ```text
@@ -116,7 +121,9 @@ The same sources can be built through ppchibicc's LLVM backend:
 
 `ppc_llvm` uses `--backend=llvm -O2`; it finds `opt`/`llc` from
 `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
-versioned tools such as `opt-21`/`llc-21`. The LLVM backend currently rejects
+versioned tools such as `opt-21`/`llc-21`. The catalogue IR uses opaque
+pointers, so LLVM 14 and older are rejected; the current sources are verified
+with LLVM 23.1.6. The LLVM backend currently rejects
 `volatile`, so this adapter defines `POLYBENCH_NO_VOLATILE` and
 `common/bench.h` uses a non-volatile sink.
 

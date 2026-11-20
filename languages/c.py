@@ -5,7 +5,8 @@ from pathlib import Path
 from ._cmake import build as build_cmake
 from ._disasm import native_disasm, object_files
 
-VARIANTS = ("switch", "vtable")
+SCHEMES = ("switch", "vtable")
+VARIANTS = tuple(f"{scheme}-{tu}" for scheme in SCHEMES for tu in ("same", "split"))
 
 
 def variants(root: Path, bench: str) -> list[str]:

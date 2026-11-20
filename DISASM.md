@@ -14,6 +14,12 @@ only the loop and dispatch sequences. Inlined code is taken from `main` (or the
 language-specific equivalent); non-inlined helpers are quoted from their own
 symbol.
 
+> These dumps predate the `-same`/`-split` translation-unit split. Bare scheme
+> names below mean the `-same` arrangement for C, C++, Rust, Go, and Julia and
+> for PPC `c-switch`/`c-vtable`; they mean `-split` for PPC `case`/`union`.
+> The new counterparts are not dumped here; re-run `./bench.py disasm shapes`
+> to produce them. See [BENCHMARKS.md](BENCHMARKS.md#translation-unit-variants).
+
 Toolchains used for these dumps:
 
 | Language | Compiler / runtime |

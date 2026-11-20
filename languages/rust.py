@@ -5,7 +5,8 @@ from pathlib import Path
 from ._disasm import rust_disasm
 from ._util import sh
 
-VARIANTS = ("enum", "dyn")
+SCHEMES = ("enum", "dyn")
+VARIANTS = tuple(f"{scheme}-{tu}" for scheme in SCHEMES for tu in ("same", "split"))
 
 
 def variants(root: Path, bench: str) -> list[str]:
@@ -45,4 +46,5 @@ def disasm(
 ) -> str:
     name = f"{bench}-{variant}"
     crate = name.replace("-", "_")
-    return rust_disasm(out / "rust" / "release" / name, crate, full)
+    extra = ("polybench",) if variant.endswith("-split") else ()
+    return rust_disasm(out / "rust" / "release" / name, crate, full, extra)

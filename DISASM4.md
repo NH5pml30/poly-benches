@@ -19,6 +19,11 @@ square 5
 ./bench.py disasm shapes4 --lang ppc_llvm
 ```
 
+> These dumps predate the `-same`/`-split` translation-unit split. Bare scheme
+> names below mean the `-same` arrangement for C, C++, Rust, Go, and Julia and
+> for PPC `c-switch`/`c-vtable`; they mean `-split` for PPC `case`/`union`.
+> See [BENCHMARKS.md](BENCHMARKS.md#translation-unit-variants).
+
 Dumps are written to `build/disasm/shapes4/`. Toolchains are the same as for
 `shapes`:
 

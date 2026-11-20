@@ -8,7 +8,8 @@ from pathlib import Path
 from ._cmake import build as build_cmake
 from ._disasm import native_disasm, object_files
 
-VARIANTS = ("union", "case", "c-switch", "c-vtable")
+SCHEMES = ("union", "case", "c-switch", "c-vtable")
+VARIANTS = tuple(f"{scheme}-{tu}" for scheme in SCHEMES for tu in ("same", "split"))
 _ROOT = Path(__file__).resolve().parents[1]
 
 

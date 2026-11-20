@@ -244,10 +244,10 @@ def cmd_disasm(args) -> int:
         return 1
 
     print()
-    print(f"{'bench':<16} {'lang':<6} {'variant':<10} {'status':<8} path")
+    print(f"{'bench':<16} {'lang':<6} {'variant':<18} {'status':<8} path")
     for bench, lang, variant, status, path in rows:
         print(
-            f"{bench:<16} {lang:<6} {variant_label(variant):<10} "
+            f"{bench:<16} {lang:<6} {variant_label(variant):<18} "
             f"{status:<8} {path}"
         )
     for detail in details:
@@ -315,12 +315,12 @@ def cmd_run(args) -> int:
 
     print()
     print(
-        f"{'bench':<16} {'lang':<6} {'variant':<10} {'status':<8} "
+        f"{'bench':<16} {'lang':<6} {'variant':<18} {'status':<8} "
         f"{'iters':>12} {'ns/iter':>12}"
     )
     for bench, lang, variant, status, iters, ns_per_iter in rows:
         print(
-            f"{bench:<16} {lang:<6} {variant_label(variant):<10} "
+            f"{bench:<16} {lang:<6} {variant_label(variant):<18} "
             f"{status:<8} {iters:>12} {ns_per_iter:>12}"
         )
     for detail in details:
