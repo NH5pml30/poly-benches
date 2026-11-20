@@ -24,7 +24,7 @@ entry points.
 ```
 
 Dumps are written to `build/disasm/shapes4/`, one file per variant. Toolchains
-used for these dumps:
+used to generate this report snapshot:
 
 | Language | Compiler / runtime |
 |---|---|
@@ -35,6 +35,10 @@ used for these dumps:
 | Julia | Julia 1.13.4, JIT |
 | PPC | ppchibicc `296005e` |
 | PPC LLVM | ppchibicc `296005e`, LLVM 23.1.6, `--backend=llvm -O2` |
+
+Addresses and compiler versions describe this snapshot, not necessarily the
+host reading this file. Regenerate with `./bench.py disasm shapes4` and
+`./bench.py disasm shapes4 --lang ppc_llvm` to refresh them.
 
 ## Summary
 
@@ -713,7 +717,8 @@ order differs.
 ## PPC LLVM
 
 These dumps use ppchibicc's LLVM 23.1.6 backend at `-O2`, so the timed loops are
-inlined into `main` where the TU boundary permits it.
+inlined into `main`. Split helpers are compiled as separate objects and remain
+cross-TU calls because the build does not use LTO.
 
 ### `case-same`
 

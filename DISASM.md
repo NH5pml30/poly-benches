@@ -15,7 +15,7 @@ only the loop and dispatch sequences. Inlined code is taken from `main` (or the
 language-specific equivalent); non-inlined helpers are quoted from their own
 symbol.
 
-Toolchains used for these dumps:
+Toolchains used to generate this report snapshot:
 
 | Language | Compiler / runtime |
 |---|---|
@@ -30,6 +30,10 @@ Toolchains used for these dumps:
 All loops below were located by the timing calls in the dump
 (`clock_gettime`, `steady_clock::now`, the Rust time call, or the Julia
 `mapreduce_impl` entry), then followed to the repeated range-sum.
+
+Addresses and compiler versions describe that snapshot, not necessarily the
+host reading this file. Regenerate with `./bench.py disasm shapes` and
+`./bench.py disasm shapes --lang ppc_llvm` to refresh them.
 
 ## Summary
 
@@ -825,7 +829,9 @@ These dumps come from ppchibicc's LLVM backend at `-O2`. The adapter defines
 warmup sink is therefore non-volatile. LLVM inlines the timed loop into
 `main`, so unlike native ppchibicc there is no separate `total_area` frame to
 inspect. In `c-switch-same`, the standalone `total_area` symbol contains only
-a dead countdown loop and no dispatch or area arithmetic.
+a dead countdown loop and no dispatch or area arithmetic. The split variants
+compile the helper as a separate object and call it across the TU boundary;
+there is no LTO.
 
 ### `case-same` — `ppc/shapes-case-same/main.ppc`
 
@@ -1058,9 +1064,9 @@ visit-table slots move from inlined lambdas to out-of-line method thunks.
 
 ## Notes
 
-- All snippets are from `build/disasm/shapes/` generated on this machine.
-  Addresses and register allocation are build-specific; the mechanism is what
-  matters.
+- All snippets are from `build/disasm/shapes/` generated for the toolchain
+  snapshot above. Addresses and register allocation are build-specific; the
+  mechanism is what matters. Re-run the dump commands for the current host.
 - GCC 11.4.0 keeps `shape_area` as a local function in C `switch-same` and
   also emits a chain copy in the timed loop; the print and warmup loops still
   call the helper. C++ `switch-same` is different: the dump contains no

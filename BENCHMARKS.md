@@ -81,8 +81,9 @@ PPC `case`/`union` currently use open (non-`const`) generalizations. For open
 types ppchibicc disables its local closed-family catalog, so `-same` and
 `-split` emit the same runtime-table dispatch; the difference appears only if a
 closed generalization variant is added. `c-switch`/`c-vtable` are plain C:
-native ppchibicc has no optimizer, while the LLVM backend can inline across the
-boundary at `-O2`.
+native ppchibicc has no optimizer; the LLVM backend inlines within a benchmark
+translation unit at `-O2`. Split helpers remain separate objects and are called
+across the TU boundary because the build does not use LTO.
 
 Go has no such axis (a package is compiled as a unit and inline bodies travel
 in export data). Julia JIT-compiles each specialization, so there is no
@@ -159,7 +160,8 @@ The native PPC adapter (`--lang ppc`) uses `ppchibicc`:
 backend (`--backend=llvm -O2`). It requires `opt` and `llc`; discovery uses
 `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
 versioned tools (for example `opt-21`/`llc-21`). LLVM 15 or newer is required
-(opaque pointers); the current tree is verified with LLVM 23.1.6.
+(opaque pointers); the disassembly report snapshot was generated with LLVM
+23.1.6, while the current host may use a different version.
 
 The LLVM backend does not support `volatile` types yet, so the adapter builds
 with `-DPOLYBENCH_NO_VOLATILE`; `common/bench.h` then uses a non-volatile sink.
