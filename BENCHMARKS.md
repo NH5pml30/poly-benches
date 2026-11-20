@@ -70,10 +70,13 @@ directory (`.c`/`.cpp`/`.ppc`) or file (Rust), so a variant can be read and
 changed without a build-system switch. C and C++ use `-O3 -DNDEBUG` without
 LTO; LTO would erase the boundary and is not used.
 
-Rust has no file-level translation units. `-same` is one crate/bin; `-split`
-keeps `total_area` in the bin and calls `area()`/`name()` on types defined in
-the `polybench` library crate. Those lib methods carry `#[inline(never)]`:
-without it rustc inlines them across the crate boundary even with `lto = false`.
+Rust has no file-level translation units. `enum-split` is the same single
+crate/bin as `enum-same`, but `area()`/`name()` carry `#[inline(never)]`; that
+is the only reliable way to stop rustc from inlining the dispatch body at
+`-O3`. Without the attribute even a separate library crate is inlined back into
+the caller, so a crate split adds ceremony (and GOT-indirect calls) without a
+cleaner measurement. `dyn-split` is source-identical to `dyn-same`: dyn
+dispatch is already indirect, so there is nothing to keep out of line.
 
 PPC `case`/`union` currently use open (non-`const`) generalizations. For open
 types ppchibicc disables its local closed-family catalog, so `-same` and
@@ -103,9 +106,8 @@ overhead unless layout-controlled variants are added later.
 
 `./bench.py disasm shapes --lang <lang>` dumps the machine code produced for
 each variant under `build/disasm/shapes/`. Native variants are filtered to the
-benchmark's own translation units; for Rust `-split` the filter also includes
-the `polybench` library crate. Julia dumps the JIT-emitted native code for the
-specializations that ran. Use the `-same`/`-split` dumps to check whether a
+benchmark's own translation units. Julia dumps the JIT-emitted native code for
+the specializations that ran. Use the `-same`/`-split` dumps to check whether a
 dispatch body was inlined or arrived as a cross-unit call.
 
 ## Naming and runner model
@@ -126,9 +128,9 @@ cpp/shapes-variant-split/{main.cpp,shape-area.cpp,shape-area.h,shapes.cpp,shapes
 cpp/shapes-virtual-same/main.cpp
 cpp/shapes-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
 rust/src/bin/shapes-enum-same.rs
-rust/src/bin/shapes-enum-split.rs       (+ shapes_enum.rs in the lib)
+rust/src/bin/shapes-enum-split.rs
 rust/src/bin/shapes-dyn-same.rs
-rust/src/bin/shapes-dyn-split.rs        (+ shapes_dyn.rs in the lib)
+rust/src/bin/shapes-dyn-split.rs
 go/cmd/shapes-switch/main.go
 go/cmd/shapes-iface/main.go
 julia/shapes-union.jl

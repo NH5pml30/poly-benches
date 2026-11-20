@@ -46,5 +46,4 @@ def disasm(
 ) -> str:
     name = f"{bench}-{variant}"
     crate = name.replace("-", "_")
-    extra = ("polybench",) if variant.endswith("-split") else ()
-    return rust_disasm(out / "rust" / "release" / name, crate, full, extra)
+    return rust_disasm(out / "rust" / "release" / name, crate, full)

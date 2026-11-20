@@ -130,14 +130,8 @@ def native_disasm(
     return "".join(output)
 
 
-def rust_disasm(
-    binary: Path, crate: str, full: bool = False, extra_crates: tuple[str, ...] = ()
-) -> str:
-    """Disassemble functions belonging to one Rust binary crate.
-
-    ``extra_crates`` names dependency crates that own dispatch code for this
-    benchmark (for example ``polybench`` in the split-crate variants).
-    """
+def rust_disasm(binary: Path, crate: str, full: bool = False) -> str:
+    """Disassemble functions belonging to one Rust binary crate."""
     _require("objdump")
     _require("nm")
     if not binary.is_file():
@@ -146,7 +140,6 @@ def rust_disasm(
     if full:
         return _disassemble(binary, demangle=True, full=True)
 
-    crates = (crate, *extra_crates)
     output = _run(["nm", "-C", "--defined-only", str(binary)])
     selected: set[str] = set()
     for line in output.splitlines():
@@ -154,12 +147,12 @@ def rust_disasm(
         if not match:
             continue
         addr, name = match.group(1).lower(), match.group(2)
-        if name == "main" or any(
-            name == c
-            or name.startswith(f"{c}::")
-            or name.startswith(f"<{c}::")
-            or (name.startswith("_") and c in name)  # fallback: mangled
-            for c in crates
+        if (
+            name == "main"
+            or name == crate
+            or name.startswith(f"{crate}::")
+            or name.startswith(f"<{crate}::")
+            or (name.startswith("_") and crate in name)  # fallback: mangled
         ):
             selected.add(addr)
     if not selected:

@@ -32,8 +32,10 @@ prints them under each language.
 
 Native variants also come in two translation-unit arrangements: `-same` keeps
 the dispatch layer in the benchmark TU, `-split` compiles it as a second TU.
-The sources are duplicated per variant; there is no build-system switch. Go and
-Julia have no such axis.
+The sources are duplicated per variant; there is no build-system switch. Rust
+has no file-level TU, so its `-split` variant marks the dispatch methods
+`#[inline(never)]` instead (see [BENCHMARKS.md](BENCHMARKS.md)). Go and Julia
+have no such axis.
 
 ## Benchmark protocol
 
