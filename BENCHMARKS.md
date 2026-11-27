@@ -163,8 +163,6 @@ versioned tools (for example `opt-21`/`llc-21`). LLVM 15 or newer is required
 (opaque pointers); the disassembly report snapshot was generated with LLVM
 23.1.6, while the current host may use a different version.
 
-The LLVM backend does not support `volatile` types yet, so the adapter builds
-with `-DPOLYBENCH_NO_VOLATILE`; `common/bench.h` then uses a non-volatile sink.
 The C variants above still provide the compiler-only baseline.
 
 ## Measurement rules

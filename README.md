@@ -132,9 +132,7 @@ The same sources can be built through ppchibicc's LLVM backend:
 `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
 versioned tools such as `opt-21`/`llc-21`. The catalogue IR uses opaque
 pointers, so LLVM 14 and older are rejected; the current sources are verified
-with LLVM 23.1.6. The LLVM backend currently rejects
-`volatile`, so this adapter defines `POLYBENCH_NO_VOLATILE` and
-`common/bench.h` uses a non-volatile sink.
+with LLVM 23.1.6.
 
 The `shapes` benchmark is a real PPC polymorphic program, not a C switch. It
 declares a generalization and generalized functions, then supplies one

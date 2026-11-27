@@ -824,9 +824,8 @@ Observed difference: none. Both remain indirect through `[vt+8]`.
 
 ## PPC LLVM
 
-These dumps come from ppchibicc's LLVM backend at `-O2`. The adapter defines
-`POLYBENCH_NO_VOLATILE` because the backend does not support `volatile`; the
-warmup sink is therefore non-volatile. LLVM inlines the timed loop into
+These dumps come from ppchibicc's LLVM backend at `-O2`. The warmup sink is
+volatile; LLVM inlines the timed loop into
 `main`, so unlike native ppchibicc there is no separate `total_area` frame to
 inspect. In `c-switch-same`, the standalone `total_area` symbol contains only
 a dead countdown loop and no dispatch or area arithmetic. The split variants
@@ -1076,10 +1075,9 @@ visit-table slots move from inlined lambdas to out-of-line method thunks.
 - PPC is the exception: native ppchibicc emits `total_area` and `shape_area`
   as separate functions and calls them from `main` in both `-same` and
   `-split`; only the call-site encoding differs.
-- PPC LLVM dumps use `ppchibicc --backend=llvm -O2`; the LLVM backend rejects
-  `volatile`, so the build defines `POLYBENCH_NO_VOLATILE`. LLVM inlines the
-  timed loop into `main`; the `c-switch-same` dump's standalone `total_area`
-  has no dispatch or area arithmetic.
+- PPC LLVM dumps use `ppchibicc --backend=llvm -O2`; the warmup sink is
+  volatile. LLVM inlines the timed loop into `main`; the `c-switch-same`
+  dump's standalone `total_area` has no dispatch or area arithmetic.
 - Julia's `mapreduce_impl` is an internal Base API. The dump pins the 6-arg
   specialization by signature; a Julia version change can alter the loop
   structure.

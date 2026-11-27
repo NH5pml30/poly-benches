@@ -98,7 +98,6 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
     flags = [
         "--backend=llvm",
         _OPT,
-        "-DPOLYBENCH_NO_VOLATILE",
         f"-I{root / 'common'}",
         f"-I{source_dir}",
     ]
