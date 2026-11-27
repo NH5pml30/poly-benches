@@ -206,7 +206,7 @@ ordering differ from `vtable-same`. The same indirect slot call is used.
 
 GCC 11.4.0 keeps a compare chain for the C++ `switch-same` and `switch-split`
 arrangements at four alternatives; it does not build the jump table that Clang
-produced for `shapes`. The `std::variant` path still uses a visitor function
+produced for `shapes3`. The `std::variant` path still uses a visitor function
 table.
 
 ### `switch-same`

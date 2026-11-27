@@ -7,15 +7,19 @@ from ._util import discovered_variants, sh
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "rust" / "src" / "bin", bench, ".rs")
+    return discovered_variants(
+        root / "benchmarks" / "rust" / "src" / "bin", bench, ".rs"
+    )
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    return (root / "rust" / "src" / "bin" / f"{bench}-{variant}.rs").is_file()
+    return (
+        root / "benchmarks" / "rust" / "src" / "bin" / f"{bench}-{variant}.rs"
+    ).is_file()
 
 
 def setup(root: Path) -> None:
-    sh(["cargo", "fetch"], cwd=root / "rust")
+    sh(["cargo", "fetch"], cwd=root / "benchmarks" / "rust")
 
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
@@ -30,7 +34,7 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
             "--target-dir",
             out / "rust",
         ],
-        cwd=root / "rust",
+        cwd=root / "benchmarks" / "rust",
     )
 
 

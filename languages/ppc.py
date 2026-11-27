@@ -36,11 +36,11 @@ def _compiler_and_dir(out: Path) -> tuple[str, Path]:
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "ppc" / "src", bench)
+    return discovered_variants(root / "benchmarks" / "ppc" / "src", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "ppc" / "src" / f"{bench}-{variant}"
+    source = root / "benchmarks" / "ppc" / "src" / f"{bench}-{variant}"
     return source.is_dir() and any(source.glob("*.ppc"))
 
 
@@ -51,7 +51,10 @@ def setup(root: Path) -> None:
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
     compiler, build_dir = _compiler_and_dir(out)
     build_cmake(
-        root / "ppc", build_dir, f"{bench}-{variant}", c_compiler=compiler
+        root / "benchmarks" / "ppc",
+        build_dir,
+        f"{bench}-{variant}",
+        c_compiler=compiler,
     )
 
 

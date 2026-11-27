@@ -7,6 +7,7 @@ bench_acc = 0;
 const auto bench_t0 = std::chrono::steady_clock::now();
 for (long long bench_i = 0; bench_i < {iters}; ++bench_i) {{
     bench_acc += ({body});
+    POLYBENCH_CLOBBER(bench_acc);
 }}
 const auto bench_t1 = std::chrono::steady_clock::now();
 const auto bench_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(

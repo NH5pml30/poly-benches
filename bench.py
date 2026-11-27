@@ -4,9 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import importlib
+import json
 import pkgutil
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -72,6 +75,21 @@ def variant_label(variant: str) -> str:
 
 def source_exists(lang: str, bench: str, variant: str) -> bool:
     return ADAPTERS[lang].exists(ROOT, bench, variant)
+
+
+def selected_variants(
+    lang: str, bench: str, patterns: list[str] | None
+) -> list[str]:
+    selected = []
+    for variant in variants(lang, bench):
+        if not source_exists(lang, bench, variant):
+            continue
+        if patterns and not any(
+            fnmatch.fnmatchcase(variant, pattern) for pattern in patterns
+        ):
+            continue
+        selected.append(variant)
+    return selected
 
 
 def build(bench: str, lang: str, variant: str) -> None:
@@ -149,6 +167,18 @@ def calibrate(
     return n_final, raw_iters > MAX_ITERS
 
 
+def cmd_clean(args) -> int:
+    if args.lang:
+        targets = [BUILD / lang.replace("_", "-") for lang in args.lang]
+    else:
+        targets = [BUILD]
+    for target in targets:
+        if target.exists():
+            shutil.rmtree(target)
+            print(f"removed {display_path(target)}")
+    return 0
+
+
 def cmd_list(_args) -> int:
     print(f"{'bench':<16} {'lang':<6} variants")
     for bench in all_benches():
@@ -180,9 +210,7 @@ def cmd_build(args) -> int:
     failures = 0
     for bench in pick_benches(args.benches):
         for lang in args.lang:
-            for variant in variants(lang, bench):
-                if not source_exists(lang, bench, variant):
-                    continue
+            for variant in selected_variants(lang, bench, args.variant):
                 try:
                     build(bench, lang, variant)
                 except (
@@ -205,9 +233,7 @@ def cmd_disasm(args) -> int:
 
     for bench in pick_benches(args.benches):
         for lang in args.lang:
-            for variant in variants(lang, bench):
-                if not source_exists(lang, bench, variant):
-                    continue
+            for variant in selected_variants(lang, bench, args.variant):
                 label = f"{bench}/{lang}[{variant_label(variant)}]"
                 suffix = f"{lang}-{variant}.asm" if variant else f"{lang}.asm"
                 dest = args.out / bench / suffix
@@ -272,9 +298,7 @@ def cmd_run(args) -> int:
             continue
 
         for lang in args.lang:
-            for variant in variants(lang, bench):
-                if not source_exists(lang, bench, variant):
-                    continue
+            for variant in selected_variants(lang, bench, args.variant):
                 label = f"{bench}/{lang}[{variant_label(variant)}]"
                 try:
                     build(bench, lang, variant)
@@ -293,7 +317,9 @@ def cmd_run(args) -> int:
                     RuntimeError,
                     BenchError,
                 ) as exc:
-                    rows.append((bench, lang, variant, "error", "", ""))
+                    rows.append(
+                        (bench, lang, variant, "error", None, None)
+                    )
                     details.append(f"{label}: {exc}")
                     failures += 1
                     continue
@@ -304,8 +330,8 @@ def cmd_run(args) -> int:
                         lang,
                         variant,
                         "ok",
-                        str(n_final),
-                        f"{ns / n_final:.1f}",
+                        n_final,
+                        ns / n_final,
                     )
                 )
                 if capped:
@@ -320,12 +346,38 @@ def cmd_run(args) -> int:
         f"{'iters':>12} {'ns/iter':>12}"
     )
     for bench, lang, variant, status, iters, ns_per_iter in rows:
+        iters_text = "-" if iters is None else str(iters)
+        ns_text = "-" if ns_per_iter is None else f"{ns_per_iter:.1f}"
         print(
             f"{bench:<16} {lang:<10} {variant_label(variant):<18} "
-            f"{status:<8} {iters:>12} {ns_per_iter:>12}"
+            f"{status:<8} {iters_text:>12} {ns_text:>12}"
         )
     for detail in details:
         print(f"\n{detail}")
+
+    if args.json is not None:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(
+            json.dumps(
+                {
+                    "rows": [
+                        {
+                            "bench": bench,
+                            "lang": lang,
+                            "variant": variant_label(variant),
+                            "status": status,
+                            "iters": iters,
+                            "ns_per_iter": ns_per_iter,
+                        }
+                        for bench, lang, variant, status, iters, ns_per_iter
+                        in rows
+                    ],
+                    "details": details,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
 
     if not rows:
         print("no implementations for selected benchmarks/languages", file=sys.stderr)
@@ -355,6 +407,13 @@ def main() -> int:
             default=list(LANGS),
             metavar="LANG",
         )
+        if name in ("build", "run"):
+            p.add_argument(
+                "--variant",
+                nargs="+",
+                metavar="GLOB",
+                help="only run variants matching these glob patterns",
+            )
         if name == "run":
             p.add_argument(
                 "--target-ms",
@@ -362,7 +421,24 @@ def main() -> int:
                 default=TARGET_NS_DEFAULT // 1_000_000,
                 metavar="MS",
             )
+            p.add_argument(
+                "--json",
+                type=Path,
+                metavar="PATH",
+                help="write machine-readable results",
+            )
         p.set_defaults(func=func)
+
+    p = sub.add_parser("clean", help="remove build outputs")
+    p.add_argument(
+        "--lang",
+        nargs="+",
+        choices=LANGS,
+        default=None,
+        metavar="LANG",
+        help="remove only these language build directories",
+    )
+    p.set_defaults(func=cmd_clean)
 
     p = sub.add_parser("gen", help="generate committed benchmark sources")
     p.add_argument("suites", nargs="*", metavar="SUITE")
@@ -381,6 +457,12 @@ def main() -> int:
         choices=LANGS,
         default=list(LANGS),
         metavar="LANG",
+    )
+    p.add_argument(
+        "--variant",
+        nargs="+",
+        metavar="GLOB",
+        help="only dump variants matching these glob patterns",
     )
     p.add_argument(
         "--out",

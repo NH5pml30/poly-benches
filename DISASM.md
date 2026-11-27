@@ -1,15 +1,15 @@
-# Disassembly report: `shapes` dispatch
+# Disassembly report: `shapes3` dispatch
 
 This report quotes the machine code that actually runs inside the timed loop
-for every `shapes` variant, including the `-same`/`-split` translation-unit
+for every `shapes3` variant, including the `-same`/`-split` translation-unit
 pairs. It is generated from:
 
 ```sh
-./bench.py disasm shapes
-./bench.py disasm shapes --lang ppc_llvm
+./bench.py disasm shapes3
+./bench.py disasm shapes3 --lang ppc_llvm
 ```
 
-The dumps live under `build/disasm/shapes/` and are not committed. Raw dumps
+The dumps live under `build/disasm/shapes3/` and are not committed. Raw dumps
 contain all functions from the benchmark's translation units; this report keeps
 only the loop and dispatch sequences. Inlined code is taken from `main` (or the
 language-specific equivalent); non-inlined helpers are quoted from their own
@@ -32,8 +32,8 @@ All loops below were located by the timing calls in the dump
 `mapreduce_impl` entry), then followed to the repeated range-sum.
 
 Addresses and compiler versions describe that snapshot, not necessarily the
-host reading this file. Regenerate with `./bench.py disasm shapes` and
-`./bench.py disasm shapes --lang ppc_llvm` to refresh them.
+host reading this file. Regenerate with `./bench.py disasm shapes3` and
+`./bench.py disasm shapes3 --lang ppc_llvm` to refresh them.
 
 ## Summary
 
@@ -51,8 +51,8 @@ host reading this file. Regenerate with `./bench.py disasm shapes` and
 | C++ | `virtual-split` | `main` (inlined `total_area`) | vtable load, slot `+0x18` | yes |
 | Go | `switch` | `main.main` | tag compare chain | no |
 | Go | `iface` | `main.main` | itab load, slot `+0x18` | yes |
-| Rust | `enum` | `shapes_enum::main` | discriminant compare chain | no |
-| Rust | `dyn` | `shapes_dyn::main` | fat-pointer vtable load, slot `+0x20` | yes |
+| Rust | `enum` | `shapes3_enum::main` | discriminant compare chain | no |
+| Rust | `dyn` | `shapes3_dyn::main` | fat-pointer vtable load, slot `+0x20` | yes |
 | Julia | `union` | 6-arg `mapreduce_impl` | inline tag-byte compare chain | no |
 | Julia | `abstract` | 6-arg `mapreduce_impl` | boxed pointer, type-id compare chain | no |
 | PPC | `case-same` | `total_area` | generated table `__ppc_ShapeArea_table[tag]` | yes |
@@ -79,7 +79,7 @@ followed by an indirect call, indexed with the language's hidden runtime tag.
 
 ## C
 
-### `switch-same` — `c/src/shapes-switch-same/main.c`
+### `switch-same` — `benchmarks/c/src/shapes3-switch-same/main.c`
 
 `Shape` is 12 bytes (4-byte tag followed by an 8-byte union). The timed loop is
 the range loop entered at `1340`, between the `clock_gettime` calls at `1319`
@@ -118,7 +118,7 @@ The dispatch is two `cmp`/`je` tests plus a fallthrough for tag 0. The circle
 branch is outlined at `13f8`; the rectangle branch is the fallthrough at
 `1350`/`1410`. There is no call and no table.
 
-### `switch-split` — `c/src/shapes-switch-split/main.c`
+### `switch-split` — `benchmarks/c/src/shapes3-switch-split/main.c`
 
 The timed loop stays in `main`, but now calls the out-of-line `shape_area`.
 The tag chain lives in the callee.
@@ -151,7 +151,7 @@ call/return plus the chain inside the callee. The dump therefore shows a
 call-site-count difference (two call sites in `switch-same`, three in
 `switch-split`) rather than the presence or absence of the helper.
 
-### `vtable-same` — `c/src/shapes-vtable-same/main.c`
+### `vtable-same` — `benchmarks/c/src/shapes3-vtable-same/main.c`
 
 `total_area` is inlined into `main`. Each element is a `Shape *`; the object
 begins with a `ShapeVTable *`, and `area` is vtable slot 1 (`+8`).
@@ -171,7 +171,7 @@ Two dependent loads (object, then vtable) precede the indirect call. The
 callee (`rect_area`/`circle_area`/`tri_area`) is selected only by the table
 entry; there is no tag test in the caller.
 
-### `vtable-split` — `c/src/shapes-vtable-split/main.c`
+### `vtable-split` — `benchmarks/c/src/shapes3-vtable-split/main.c`
 
 The split dump emits the same timed loop byte-for-byte at the same addresses:
 
@@ -192,7 +192,7 @@ transfer remains.
 
 ## C++
 
-### `switch-same` — `cpp/src/shapes-switch-same/main.cpp`
+### `switch-same` — `benchmarks/cpp/src/shapes3-switch-same/main.cpp`
 
 The manual tag+union loop is inlined into `main`. Like C, the tag is at offset
 0 and the object size is 12 bytes.
@@ -220,7 +220,7 @@ Same mechanism as C: compare chain, no jump table, no call. Unlike the C
 `switch-same` dump, this translation unit contains no `shape_area(Shape const&)`
 symbol at all: the helper is fully inlined.
 
-### `switch-split` — `cpp/src/shapes-switch-split/main.cpp`
+### `switch-split` — `benchmarks/cpp/src/shapes3-switch-split/main.cpp`
 
 `main` calls the out-of-line `shape_area(Shape const&)` for every element; the
 chain is emitted once in that function.
@@ -254,7 +254,7 @@ Observed difference: `switch-same` inlines the chain and emits no
 `call 1cc0 <shape_area(Shape const&)>` in the timed loop. Earlier calls in
 `main` belong to the print/warmup paths, not the timed region.
 
-### `variant-same` — `cpp/src/shapes-variant-same/main.cpp`
+### `variant-same` — `benchmarks/cpp/src/shapes3-variant-same/main.cpp`
 
 The timed loop is inlined into `main`. `std::variant<Rect,Circle,Tri>` stores an 8-byte payload followed by the
 alternative index at `+8`. `std::visit` lowers to `_S_vtable` indexed by that
@@ -282,7 +282,7 @@ The other two slots at `1e00` and `1e10` likewise compute Circle and Tri area
 inline. Dispatch is indirect through the visit table even though the bodies are
 inlined; it is not a compare chain.
 
-### `variant-split` — `cpp/src/shapes-variant-split/main.cpp`
+### `variant-split` — `benchmarks/cpp/src/shapes3-variant-split/main.cpp`
 
 The timed loop is inlined into `main`. It uses the same `_S_vtable` shape, but the table slots are now
 out-of-line `__visit_invoke` thunks that tail-jump to the separately emitted
@@ -315,7 +315,7 @@ through the visit table, but `variant-same` stores inlined arithmetic in the
 slots, whereas `variant-split` stores thunks that transfer to out-of-line
 `Rect::area`/`Circle::area`/`Tri::area`.
 
-### `virtual-same` — `cpp/src/shapes-virtual-same/main.cpp`
+### `virtual-same` — `benchmarks/cpp/src/shapes3-virtual-same/main.cpp`
 
 The timed loop is inlined into `main`. Elements are
 `std::unique_ptr<Shape>`; `area()` is vtable slot `+0x18`.
@@ -335,7 +335,7 @@ The object-pointer load, the vptr load, and the indexed method load are all in
 the loop. The `+0x18` slot is `area`; `+0x10` is `name` (used by the
 formatting loop, not the timed loop).
 
-### `virtual-split` — `cpp/src/shapes-virtual-split/main.cpp`
+### `virtual-split` — `benchmarks/cpp/src/shapes3-virtual-split/main.cpp`
 
 The split dump shows the same mechanism at shifted addresses:
 
@@ -354,7 +354,7 @@ Observed difference: none. `virtual` is indirect in both variants.
 
 ## Go
 
-### `switch` — `go/src/shapes-switch/main.go`
+### `switch` — `benchmarks/go/src/shapes3-switch/main.go`
 
 The timed loop is in `main.main`; `totalArea` and `Shape.Area` are inlined.
 `Shape` is a 48-byte struct with the tag at offset 0. The value receiver
@@ -384,7 +384,7 @@ main.go:55	0x49ecb0	JLE 0x49ec83
 The switch is a tag compare chain. The 48-byte copy is visible in the loop; a
 pointer-based Go variant would avoid it.
 
-### `iface` — `go/src/shapes-iface/main.go`
+### `iface` — `benchmarks/go/src/shapes3-iface/main.go`
 
 The timed loop is in `main.main`; `totalArea` is inlined into it. An interface
 value is an `(itab, data)` pair; `Area` is the first method in the itab's
@@ -410,9 +410,9 @@ the switch.
 
 ## Rust
 
-### `enum` — `rust/src/bin/shapes-enum.rs`
+### `enum` — `benchmarks/rust/src/bin/shapes3-enum.rs`
 
-`total_area` and the iteration are inlined into `shapes_enum::main`. The enum
+`total_area` and the iteration are inlined into `shapes3_enum::main`. The enum
 is 24 bytes: an 8-byte discriminant at `-0x10` from the payload pointer, then
 16 bytes of payload. The timed loop follows the time call at `17161`.
 
@@ -421,32 +421,32 @@ is 24 bytes: an 8-byte discriminant at `-0x10` from the payload pointer, then
 17193:	add    rdx,rsi
 17196:	mov    QWORD PTR [rsp+0x10],rdx
 1719b:	cmp    rcx,rbx
-1719e:	je     171ff <shapes_enum::main+0xd9f>
+1719e:	je     171ff <shapes3_enum::main+0xd9f>
 171a0:	mov    rdi,rax
 171a3:	mov    r8,r15
 171a6:	xor    esi,esi
-171a8:	jmp    171d0 <shapes_enum::main+0xd70>
+171a8:	jmp    171d0 <shapes3_enum::main+0xd70>
 ...
 171d0:	mov    r10,QWORD PTR [rdi-0x10]
 171d4:	mov    r9,QWORD PTR [rdi-0x8]
 171d8:	cmp    r10,0x2
-171dc:	je     171b0 <shapes_enum::main+0xd50>
+171dc:	je     171b0 <shapes3_enum::main+0xd50>
 171de:	cmp    r10d,0x1
-171e2:	jne    171f0 <shapes_enum::main+0xd90>
+171e2:	jne    171f0 <shapes3_enum::main+0xd90>
 171e4:	imul   r9,r9
 171e8:	lea    r9,[r9+r9*2]
-171ec:	jmp    171c4 <shapes_enum::main+0xd64>
+171ec:	jmp    171c4 <shapes3_enum::main+0xd64>
 ...
 171f0:	imul   r9,QWORD PTR [rdi]
-171f4:	jmp    171c4 <shapes_enum::main+0xd64>
+171f4:	jmp    171c4 <shapes3_enum::main+0xd64>
 ```
 
 The closed enum is a discriminant compare chain; the payload is read inline.
 
-### `dyn` — `rust/src/bin/shapes-dyn.rs`
+### `dyn` — `benchmarks/rust/src/bin/shapes3-dyn.rs`
 
 `Box<dyn Shape>` is a fat pointer: `(data, vtable)` in 16 bytes. `total_area`
-and the iteration are inlined into `shapes_dyn::main`. `area` is vtable slot
+and the iteration are inlined into `shapes3_dyn::main`. `area` is vtable slot
 `+0x20`; `name` is `+0x18`.
 
 ```asm
@@ -459,12 +459,12 @@ and the iteration are inlined into `shapes_dyn::main`. `area` is vtable slot
 1768b:	add    r12,rax
 1768e:	add    r13,0x10
 17692:	dec    rbp
-17695:	jne    17680 <shapes_dyn::main+0xe30>
+17695:	jne    17680 <shapes3_dyn::main+0xe30>
 17697:	inc    r15
 1769a:	add    rbx,r12
 1769d:	mov    QWORD PTR [rsp],rbx
 176a1:	cmp    r15,QWORD PTR [rsp+0x10]
-176ab:	jne    17670 <shapes_dyn::main+0xe20>
+176ab:	jne    17670 <shapes3_dyn::main+0xe20>
 ```
 
 The two loads (vtable, then slot) and the indirect call are inside the inner
@@ -480,7 +480,7 @@ the 6-arg specialization.
 The `Union` vector stores a tag byte and inline payload; the abstract vector
 stores boxed pointers. Both hot loops are fully inlined `area` dispatch.
 
-### `union` — `julia/src/shapes-union.jl`
+### `union` — `benchmarks/julia/src/shapes3-union.jl`
 
 From the 6-arg `mapreduce_impl(area, +, shapes, lo, hi, block)`. The loop is
 two-wide unrolled; `L607` handles the odd element and `L576`/`L584` the paired
@@ -550,7 +550,7 @@ L584:
 The payload is read inline; only a tag-byte load and compare chain are needed.
 The tag values are Julia's union tags, not the source declaration order.
 
-### `abstract` — `julia/src/shapes-abstract.jl`
+### `abstract` — `benchmarks/julia/src/shapes3-abstract.jl`
 
 From the 6-arg `mapreduce_impl` specialization. Each element is a boxed
 pointer; Julia emits a type-id compare chain for the three possible `Shape`
@@ -619,7 +619,7 @@ dispatch.
 401839:	call   r10
 ```
 
-### `case-same` — `ppc/src/shapes-case-same/main.ppc`
+### `case-same` — `benchmarks/ppc/src/shapes3-case-same/main.ppc`
 
 The timed loop is `total_area`. `ShapeArea<shapes[i]>()` lowers to an index into the generated dispatch table
 `__ppc_ShapeArea_table`. The hidden tag is the first `int` of the pointed-to
@@ -644,7 +644,7 @@ object; elements are pointers (8-byte stride). The table path is the same in
 402318:	call   r10
 ```
 
-### `case-split` — `ppc/src/shapes-case-split/main.ppc`
+### `case-split` — `benchmarks/ppc/src/shapes3-case-split/main.ppc`
 
 The timed loop is `total_area`. The same generated-table path, with only the table base and code addresses
 changed by the translation-unit split:
@@ -671,7 +671,7 @@ Observed difference: none in the dispatch mechanism. The open generalization
 is not specialized per translation unit, so both use
 `__ppc_ShapeArea_table[tag]`; only the table address differs.
 
-### `union-same` — `ppc/src/shapes-union-same/main.ppc`
+### `union-same` — `benchmarks/ppc/src/shapes3-union-same/main.ppc`
 
 The timed loop is `total_area`. The inline generalization uses a 32-byte object (`0x20` stride) and the same
 tag-indexed table.
@@ -702,7 +702,7 @@ The stride is visible earlier in the same function:
 403ad2:	mov    rax,0x20
 ```
 
-### `union-split` — `ppc/src/shapes-union-split/main.ppc`
+### `union-split` — `benchmarks/ppc/src/shapes3-union-split/main.ppc`
 
 The timed loop is `total_area`. The same 32-byte inline layout and the same table path:
 
@@ -729,7 +729,7 @@ Observed difference: none in dispatch. `case` stores an array of pointers;
 through the same generated table shape, so the difference is layout (pointer
 indirection and cache footprint), not dispatch mechanism.
 
-### `c-switch-same` — `ppc/src/shapes-c-switch-same/main.ppc`
+### `c-switch-same` — `benchmarks/ppc/src/shapes3-c-switch-same/main.ppc`
 
 The timed loop is `total_area`, which calls `shape_area`; `shape_area` reads the tag at `Shape+0`. The
 call target is a link-time constant address.
@@ -756,7 +756,7 @@ ppchibicc's static call sequence here: `r10` is loaded with the link-time
 constant address of `shape_area`, so this is a direct call, not an indirect
 transfer.
 
-### `c-switch-split` — `ppc/src/shapes-c-switch-split/main.ppc`
+### `c-switch-split` — `benchmarks/ppc/src/shapes3-c-switch-split/main.ppc`
 
 The timed loop is `total_area`, which still calls `shape_area`; the translation-unit boundary
 merely replaces the relocation with a constant address. `shape_area` is now
@@ -783,7 +783,7 @@ Observed difference: none in mechanism. Both variants keep the direct call
 (`call r10` with a statically known target); only the call-site encoding (`lea`
 with a symbol versus an absolute immediate) and the callee address differ.
 
-### `c-vtable-same` — `ppc/src/shapes-c-vtable-same/main.ppc`
+### `c-vtable-same` — `benchmarks/ppc/src/shapes3-c-vtable-same/main.ppc`
 
 The timed loop is `total_area`. It loads the object pointer, then the vtable, then slot `+8`:
 
@@ -803,7 +803,7 @@ The timed loop is `total_area`. It loads the object pointer, then the vtable, th
 This is the same table-slot mechanism as C's vtable, with ppchibicc's extra
 stack traffic around the expression.
 
-### `c-vtable-split` — `ppc/src/shapes-c-vtable-split/main.ppc`
+### `c-vtable-split` — `benchmarks/ppc/src/shapes3-c-vtable-split/main.ppc`
 
 The timed loop is identical to `c-vtable-same` at the same addresses:
 
@@ -832,7 +832,7 @@ a dead countdown loop and no dispatch or area arithmetic. The split variants
 compile the helper as a separate object and call it across the TU boundary;
 there is no LTO.
 
-### `case-same` — `ppc/src/shapes-case-same/main.ppc`
+### `case-same` — `benchmarks/ppc/src/shapes3-case-same/main.ppc`
 
 The timed loop is in `main`. It keeps the generated handler table and indexes it by the hidden tag:
 
@@ -850,7 +850,7 @@ The timed loop is in `main`. It keeps the generated handler table and indexes it
 
 Elements are pointers (`add r15,0x8`).
 
-### `case-split` — `ppc/src/shapes-case-split/main.ppc`
+### `case-split` — `benchmarks/ppc/src/shapes3-case-split/main.ppc`
 
 The timed loop in `main` is identical to `case-same` at the same addresses:
 
@@ -868,7 +868,7 @@ The timed loop in `main` is identical to `case-same` at the same addresses:
 
 Observed difference: none in the timed loop.
 
-### `union-same` — `ppc/src/shapes-union-same/main.ppc`
+### `union-same` — `benchmarks/ppc/src/shapes3-union-same/main.ppc`
 
 The timed loop is in `main`. It does the same table lookup, with the 32-byte inline object stride:
 
@@ -884,7 +884,7 @@ The timed loop is in `main`. It does the same table lookup, with the 32-byte inl
 401a68:	jne    401a50 <main+0x890>
 ```
 
-### `union-split` — `ppc/src/shapes-union-split/main.ppc`
+### `union-split` — `benchmarks/ppc/src/shapes3-union-split/main.ppc`
 
 Identical timed loop and 32-byte stride:
 
@@ -902,7 +902,7 @@ Identical timed loop and 32-byte stride:
 
 Observed difference: none. Both use one 8-byte table slot per tag.
 
-### `c-switch-same` — `ppc/src/shapes-c-switch-same/main.ppc`
+### `c-switch-same` — `benchmarks/ppc/src/shapes3-c-switch-same/main.ppc`
 
 `main` performs the tag chain and area arithmetic directly:
 
@@ -929,7 +929,7 @@ Observed difference: none. Both use one 8-byte table slot per tag.
 
 This is a fully inlined compare-chain loop in `main`.
 
-### `c-switch-split` — `ppc/src/shapes-c-switch-split/main.ppc`
+### `c-switch-split` — `benchmarks/ppc/src/shapes3-c-switch-split/main.ppc`
 
 The timed loop in `main` calls `shape_area`; the chain is in the callee.
 
@@ -955,7 +955,7 @@ The timed loop in `main` calls `shape_area`; the chain is in the callee.
 Observed difference: `c-switch-same` inlines the chain into `main`;
 `c-switch-split` keeps a real `call 401460 <shape_area>` in the timed loop.
 
-### `c-vtable-same` — `ppc/src/shapes-c-vtable-same/main.ppc`
+### `c-vtable-same` — `benchmarks/ppc/src/shapes3-c-vtable-same/main.ppc`
 
 The timed loop is in `main` and still does the two dependent loads and calls slot `+8`:
 
@@ -972,7 +972,7 @@ The timed loop is in `main` and still does the two dependent loads and calls slo
 
 LLVM removes native ppchibicc's extra stack traffic around the expression.
 
-### `c-vtable-split` — `ppc/src/shapes-c-vtable-split/main.ppc`
+### `c-vtable-split` — `benchmarks/ppc/src/shapes3-c-vtable-split/main.ppc`
 
 Identical timed loop at the same addresses:
 
@@ -1063,7 +1063,7 @@ visit-table slots move from inlined lambdas to out-of-line method thunks.
 
 ## Notes
 
-- All snippets are from `build/disasm/shapes/` generated for the toolchain
+- All snippets are from `build/disasm/shapes3/` generated for the toolchain
   snapshot above. Addresses and register allocation are build-specific; the
   mechanism is what matters. Re-run the dump commands for the current host.
 - GCC 11.4.0 keeps `shape_area` as a local function in C `switch-same` and

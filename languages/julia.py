@@ -8,11 +8,15 @@ from ._util import discovered_variants, sh
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "julia" / "src", bench, ".jl")
+    return discovered_variants(
+        root / "benchmarks" / "julia" / "src", bench, ".jl"
+    )
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    return (root / "julia" / "src" / f"{bench}-{variant}.jl").is_file()
+    return (
+        root / "benchmarks" / "julia" / "src" / f"{bench}-{variant}.jl"
+    ).is_file()
 
 
 def setup(root: Path) -> None:
@@ -20,7 +24,7 @@ def setup(root: Path) -> None:
         [
             "julia",
             "--startup-file=no",
-            f"--project={root / 'julia'}",
+            f"--project={root / 'benchmarks' / 'julia'}",
             "-e",
             "using Pkg; Pkg.instantiate()",
         ],
@@ -36,8 +40,14 @@ def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
     return [
         "julia",
         "--startup-file=no",
-        f"--project={root / 'julia'}",
-        str(root / "julia" / "src" / f"{bench}-{variant}.jl"),
+        f"--project={root / 'benchmarks' / 'julia'}",
+        str(
+            root
+            / "benchmarks"
+            / "julia"
+            / "src"
+            / f"{bench}-{variant}.jl"
+        ),
     ]
 
 

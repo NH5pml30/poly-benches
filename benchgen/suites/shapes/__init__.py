@@ -21,9 +21,13 @@ def plan(_root: Path):
                         lang, scheme, arrangement, kinds
                     ):
                         if lang == "rust":
-                            path = f"rust/src/bin/{bench}-{variant}.rs"
+                            path = (
+                                f"benchmarks/rust/src/bin/{bench}-{variant}.rs"
+                            )
                         elif lang == "julia":
-                            path = f"julia/src/{bench}-{variant}.jl"
+                            path = (
+                                f"benchmarks/julia/src/{bench}-{variant}.jl"
+                            )
                         else:
                             path = f"{config.SRC[lang]}/{bench}-{variant}/{name}"
                         yield File(path, text)

@@ -6,15 +6,17 @@ from ._util import discovered_variants, sh, sh_output
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "go" / "src", bench)
+    return discovered_variants(root / "benchmarks" / "go" / "src", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    return (root / "go" / "src" / f"{bench}-{variant}" / "main.go").is_file()
+    return (
+        root / "benchmarks" / "go" / "src" / f"{bench}-{variant}" / "main.go"
+    ).is_file()
 
 
 def setup(root: Path) -> None:
-    sh(["go", "mod", "download"], cwd=root / "go")
+    sh(["go", "mod", "download"], cwd=root / "benchmarks" / "go")
 
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
@@ -23,7 +25,7 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
     name = f"{bench}-{variant}"
     sh(
         ["go", "build", "-o", binary_dir / name, f"./src/{name}"],
-        cwd=root / "go",
+        cwd=root / "benchmarks" / "go",
     )
 
 

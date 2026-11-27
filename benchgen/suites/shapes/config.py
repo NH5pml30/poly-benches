@@ -39,7 +39,6 @@ SHAPES: tuple[Kind, ...] = (
 )
 
 COUNTS = tuple(range(3, 11))
-BENCH_NAMES = {3: "shapes", 4: "shapes4"}
 
 SCHEMES = {
     "c": [
@@ -72,17 +71,17 @@ SCHEMES = {
 }
 
 SRC = {
-    "c": "c/src",
-    "cpp": "cpp/src",
-    "ppc": "ppc/src",
-    "go": "go/src",
-    "rust": "rust/src/bin",
-    "julia": "julia/src",
+    "c": "benchmarks/c/src",
+    "cpp": "benchmarks/cpp/src",
+    "ppc": "benchmarks/ppc/src",
+    "go": "benchmarks/go/src",
+    "rust": "benchmarks/rust/src/bin",
+    "julia": "benchmarks/julia/src",
 }
 
 
 def bench_name(count: int) -> str:
-    return BENCH_NAMES.get(count, f"shapes{count}")
+    return f"shapes{count}"
 
 
 def kinds(count: int) -> tuple[Kind, ...]:

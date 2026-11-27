@@ -1,12 +1,12 @@
 # Dynamic polymorphism benchmark schemes
 
 This file records the one-parameter dispatch schemes we want to compare across
-languages. It is intentionally narrower than the existing `shapes` benchmark:
+languages. It is intentionally narrower than the existing `shapes3` benchmark:
 one `Shape` argument, one method (`area`), one container, no multimethods.
 
 ## Workload
 
-Use the existing `data/shapes` workload:
+Use the existing `data/shapes3` workload:
 
 - `input.txt` builds a mixed container of rectangles, circles, and triangles.
 - `expected.txt` is the deterministic stdout.
@@ -104,8 +104,8 @@ overhead unless layout-controlled variants are added later.
 
 ## Disassembly
 
-`./bench.py disasm shapes --lang <lang>` dumps the machine code produced for
-each variant under `build/disasm/shapes/`. Native variants are filtered to the
+`./bench.py disasm shapes3 --lang <lang>` dumps the machine code produced for
+each variant under `build/disasm/shapes3/`. Native variants are filtered to the
 benchmark's own translation units. Julia dumps the JIT-emitted native code for
 the specializations that ran. Use the `-same`/`-split` dumps to check whether a
 dispatch body was inlined or arrived as a cross-unit call.
@@ -117,30 +117,30 @@ Variants are named after the scheme (`switch`, `vtable`, `variant`, `virtual`,
 plus the translation-unit suffix where the axis exists:
 
 ```text
-c/src/shapes-switch-same/main.c
-c/src/shapes-switch-split/{main.c,shape-area.c,shape-area.h}
-c/src/shapes-vtable-same/main.c
-c/src/shapes-vtable-split/{main.c,shape-area.c,shape-area.h}
-cpp/src/shapes-switch-same/main.cpp
-cpp/src/shapes-switch-split/{main.cpp,shape-area.cpp,shape-area.h}
-cpp/src/shapes-variant-same/main.cpp
-cpp/src/shapes-variant-split/{main.cpp,shape-area.cpp,shape-area.h,shapes.cpp,shapes.h}
-cpp/src/shapes-virtual-same/main.cpp
-cpp/src/shapes-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
-rust/src/bin/shapes-enum.rs
-rust/src/bin/shapes-dyn.rs
-go/src/shapes-switch/main.go
-go/src/shapes-iface/main.go
-julia/src/shapes-union.jl
-julia/src/shapes-abstract.jl
-ppc/src/shapes-union-split/{main.ppc,shape-area.ppc,shape.h}
-ppc/src/shapes-union-same/{main.ppc,shape-area.inc,shape.h}
-ppc/src/shapes-case-split/{main.ppc,shape-area.ppc,shape.h}
-ppc/src/shapes-case-same/{main.ppc,shape-area.inc,shape.h}
-ppc/src/shapes-c-switch-same/main.ppc
-ppc/src/shapes-c-switch-split/{main.ppc,shape-area.ppc,shape-area.h}
-ppc/src/shapes-c-vtable-same/main.ppc
-ppc/src/shapes-c-vtable-split/{main.ppc,shape-area.ppc,shape-area.h}
+benchmarks/c/src/shapes3-switch-same/main.c
+benchmarks/c/src/shapes3-switch-split/{main.c,shape-area.c,shape-area.h}
+benchmarks/c/src/shapes3-vtable-same/main.c
+benchmarks/c/src/shapes3-vtable-split/{main.c,shape-area.c,shape-area.h}
+benchmarks/cpp/src/shapes3-switch-same/main.cpp
+benchmarks/cpp/src/shapes3-switch-split/{main.cpp,shape-area.cpp,shape-area.h}
+benchmarks/cpp/src/shapes3-variant-same/main.cpp
+benchmarks/cpp/src/shapes3-variant-split/{main.cpp,shape-area.cpp,shape-area.h,shapes.cpp,shapes.h}
+benchmarks/cpp/src/shapes3-virtual-same/main.cpp
+benchmarks/cpp/src/shapes3-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
+benchmarks/rust/src/bin/shapes3-enum.rs
+benchmarks/rust/src/bin/shapes3-dyn.rs
+benchmarks/go/src/shapes3-switch/main.go
+benchmarks/go/src/shapes3-iface/main.go
+benchmarks/julia/src/shapes3-union.jl
+benchmarks/julia/src/shapes3-abstract.jl
+benchmarks/ppc/src/shapes3-union-split/{main.ppc,shape-area.ppc,shape.h}
+benchmarks/ppc/src/shapes3-union-same/{main.ppc,shape-area.inc,shape.h}
+benchmarks/ppc/src/shapes3-case-split/{main.ppc,shape-area.ppc,shape.h}
+benchmarks/ppc/src/shapes3-case-same/{main.ppc,shape-area.inc,shape.h}
+benchmarks/ppc/src/shapes3-c-switch-same/main.ppc
+benchmarks/ppc/src/shapes3-c-switch-split/{main.ppc,shape-area.ppc,shape-area.h}
+benchmarks/ppc/src/shapes3-c-vtable-same/main.ppc
+benchmarks/ppc/src/shapes3-c-vtable-split/{main.ppc,shape-area.ppc,shape-area.h}
 ```
 
 `shapes4` .. `shapes10` mirror these paths with a `shapesN-` prefix.
@@ -177,7 +177,7 @@ The C variants above still provide the compiler-only baseline.
 
 ## Shape-count sweep
 
-`shapes` is the three-alternative case, `shapes4` .. `shapes10` add alternatives
+`shapes3` is the three-alternative case, `shapes4` .. `shapes10` add alternatives
 in order. They exist to observe switch-lowering and dispatch thresholds as the
 number of alternatives grows; see [DISASM4.md](DISASM4.md) for the four-shape
 dispatch snapshot.

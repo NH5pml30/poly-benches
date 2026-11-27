@@ -68,7 +68,7 @@ def variants(root: Path, bench: str) -> list[str]:
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "ppc" / "src" / f"{bench}-{variant}"
+    source = root / "benchmarks" / "ppc" / "src" / f"{bench}-{variant}"
     return source.is_dir() and any(source.glob("*.ppc"))
 
 
@@ -78,7 +78,7 @@ def setup(root: Path) -> None:
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
     target = f"{bench}-{variant}"
-    source_dir = root / "ppc" / "src" / target
+    source_dir = root / "benchmarks" / "ppc" / "src" / target
     sources = sorted(source_dir.glob("*.ppc"))
     if not sources:
         raise RuntimeError(f"no .ppc sources in {source_dir}")
@@ -98,7 +98,7 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
     flags = [
         "--backend=llvm",
         _OPT,
-        f"-I{root / 'common'}",
+        f"-I{root / 'benchmarks' / 'common'}",
         f"-I{source_dir}",
     ]
 

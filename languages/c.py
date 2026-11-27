@@ -8,11 +8,11 @@ from ._util import discovered_variants
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "c" / "src", bench)
+    return discovered_variants(root / "benchmarks" / "c" / "src", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "c" / "src" / f"{bench}-{variant}"
+    source = root / "benchmarks" / "c" / "src" / f"{bench}-{variant}"
     return source.is_dir() and any(source.glob("*.c"))
 
 
@@ -21,7 +21,7 @@ def setup(root: Path) -> None:
 
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
-    build_cmake(root / "c", out / "c", f"{bench}-{variant}")
+    build_cmake(root / "benchmarks" / "c", out / "c", f"{bench}-{variant}")
 
 
 def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
