@@ -11,7 +11,7 @@ Use the existing `data/shapes` workload:
 - `input.txt` builds a mixed container of rectangles, circles, and triangles.
 - `expected.txt` is the deterministic stdout.
 - The timed loop repeatedly sums `area(shape)` over the container.
-- Shapes are parsed and allocated before `BENCH`; the loop is allocation-free.
+- Shapes are parsed and allocated before the timed loop; the loop is allocation-free.
 
 Every implementation must produce the same output and checksum. The runner
 calibrates iterations per implementation, so fixed loop counts from
@@ -59,7 +59,7 @@ the variant name:
 - `-same`: the dispatch layer is textually in the benchmark translation unit
   (`main.c`/`main.cpp`/`main.ppc`);
 - `-split`: the dispatch layer is compiled as a second translation unit, and
-  `main` keeps only parsing, `total_area`, and `BENCH`.
+  `main` keeps only parsing, `total_area`, and the generated measurement block.
 
 `total_area` stays in the benchmark TU in both arrangements, so the timed loop
 itself is not moved across the boundary. Only the per-shape dispatch
@@ -117,33 +117,33 @@ Variants are named after the scheme (`switch`, `vtable`, `variant`, `virtual`,
 plus the translation-unit suffix where the axis exists:
 
 ```text
-c/shapes-switch-same/main.c
-c/shapes-switch-split/{main.c,shape-area.c,shape-area.h}
-c/shapes-vtable-same/main.c
-c/shapes-vtable-split/{main.c,shape-area.c,shape-area.h}
-cpp/shapes-switch-same/main.cpp
-cpp/shapes-switch-split/{main.cpp,shape-area.cpp,shape-area.h}
-cpp/shapes-variant-same/main.cpp
-cpp/shapes-variant-split/{main.cpp,shape-area.cpp,shape-area.h,shapes.cpp,shapes.h}
-cpp/shapes-virtual-same/main.cpp
-cpp/shapes-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
+c/src/shapes-switch-same/main.c
+c/src/shapes-switch-split/{main.c,shape-area.c,shape-area.h}
+c/src/shapes-vtable-same/main.c
+c/src/shapes-vtable-split/{main.c,shape-area.c,shape-area.h}
+cpp/src/shapes-switch-same/main.cpp
+cpp/src/shapes-switch-split/{main.cpp,shape-area.cpp,shape-area.h}
+cpp/src/shapes-variant-same/main.cpp
+cpp/src/shapes-variant-split/{main.cpp,shape-area.cpp,shape-area.h,shapes.cpp,shapes.h}
+cpp/src/shapes-virtual-same/main.cpp
+cpp/src/shapes-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
 rust/src/bin/shapes-enum.rs
 rust/src/bin/shapes-dyn.rs
-go/cmd/shapes-switch/main.go
-go/cmd/shapes-iface/main.go
-julia/shapes-union.jl
-julia/shapes-abstract.jl
-ppc/shapes-union-split/{main.ppc,shape-area.ppc,shape.h}
-ppc/shapes-union-same/{main.ppc,shape-area.inc,shape.h}
-ppc/shapes-case-split/{main.ppc,shape-area.ppc,shape.h}
-ppc/shapes-case-same/{main.ppc,shape-area.inc,shape.h}
-ppc/shapes-c-switch-same/main.ppc
-ppc/shapes-c-switch-split/{main.ppc,shape-area.ppc,shape-area.h}
-ppc/shapes-c-vtable-same/main.ppc
-ppc/shapes-c-vtable-split/{main.ppc,shape-area.ppc,shape-area.h}
+go/src/shapes-switch/main.go
+go/src/shapes-iface/main.go
+julia/src/shapes-union.jl
+julia/src/shapes-abstract.jl
+ppc/src/shapes-union-split/{main.ppc,shape-area.ppc,shape.h}
+ppc/src/shapes-union-same/{main.ppc,shape-area.inc,shape.h}
+ppc/src/shapes-case-split/{main.ppc,shape-area.ppc,shape.h}
+ppc/src/shapes-case-same/{main.ppc,shape-area.inc,shape.h}
+ppc/src/shapes-c-switch-same/main.ppc
+ppc/src/shapes-c-switch-split/{main.ppc,shape-area.ppc,shape-area.h}
+ppc/src/shapes-c-vtable-same/main.ppc
+ppc/src/shapes-c-vtable-split/{main.ppc,shape-area.ppc,shape-area.h}
 ```
 
-`shapes4` mirrors these paths with a `shapes4-` prefix.
+`shapes4` .. `shapes10` mirror these paths with a `shapesN-` prefix.
 
 The runner reports `bench`, `lang`, and `variant` columns. `--lang` still
 selects languages; all available variants for the selected language run.
@@ -177,8 +177,14 @@ The C variants above still provide the compiler-only baseline.
 - Use mixed shape order and at least one shuffled order when comparing branch
   behavior; the `4P-examples` fixed order is too predictable for that purpose.
 
-## Four-shape threshold
+## Shape-count sweep
 
-`shapes4` mirrors the matrix with a fourth `Square` alternative (`square s`,
-area `s * s`). It exists to observe switch-lowering thresholds; see
-[DISASM4.md](DISASM4.md) for the generated dispatch code.
+`shapes` is the three-alternative case, `shapes4` .. `shapes10` add alternatives
+in order. They exist to observe switch-lowering and dispatch thresholds as the
+number of alternatives grows; see [DISASM4.md](DISASM4.md) for the four-shape
+dispatch snapshot.
+
+All `shapes*` sources and data are generated from
+`benchgen/suites/shapes/`. Change `config.py` or the renderers, run
+`./bench.py gen`, and commit the output. `./bench.py gen --check` rejects stale
+generated files.

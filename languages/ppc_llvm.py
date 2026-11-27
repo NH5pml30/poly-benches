@@ -68,7 +68,7 @@ def variants(root: Path, bench: str) -> list[str]:
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "ppc" / f"{bench}-{variant}"
+    source = root / "ppc" / "src" / f"{bench}-{variant}"
     return source.is_dir() and any(source.glob("*.ppc"))
 
 
@@ -78,7 +78,7 @@ def setup(root: Path) -> None:
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
     target = f"{bench}-{variant}"
-    source_dir = root / "ppc" / target
+    source_dir = root / "ppc" / "src" / target
     sources = sorted(source_dir.glob("*.ppc"))
     if not sources:
         raise RuntimeError(f"no .ppc sources in {source_dir}")

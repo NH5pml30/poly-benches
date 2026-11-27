@@ -6,11 +6,11 @@ from ._util import discovered_variants, sh, sh_output
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "go" / "cmd", bench)
+    return discovered_variants(root / "go" / "src", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    return (root / "go" / "cmd" / f"{bench}-{variant}" / "main.go").is_file()
+    return (root / "go" / "src" / f"{bench}-{variant}" / "main.go").is_file()
 
 
 def setup(root: Path) -> None:
@@ -22,7 +22,7 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
     binary_dir.mkdir(parents=True, exist_ok=True)
     name = f"{bench}-{variant}"
     sh(
-        ["go", "build", "-o", binary_dir / name, f"./cmd/{name}"],
+        ["go", "build", "-o", binary_dir / name, f"./src/{name}"],
         cwd=root / "go",
     )
 

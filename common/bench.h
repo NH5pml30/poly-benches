@@ -16,23 +16,9 @@ static inline long long polybench_ns(struct timespec a, struct timespec b) {
 }
 
 static inline void polybench_report(
-    long long ns, long long iters, long long checksum
+    long long ns, long long iters, long long sum
 ) {
-    fprintf(stderr, "BENCH_NS %lld %lld %lld\n", ns, iters, checksum);
+    fprintf(stderr, "BENCH_NS %lld %lld %lld\n", ns, iters, sum);
 }
-
-#define BENCH(iters, body) do { \
-    long long bench_n = (iters); \
-    typeof(body) bench_acc = (body); \
-    polybench_sink = (long long)bench_acc; \
-    bench_acc = 0; \
-    struct timespec bench_t0, bench_t1; \
-    clock_gettime(CLOCK_MONOTONIC, &bench_t0); \
-    for (long long bench_i = 0; bench_i < bench_n; ++bench_i) \
-        bench_acc += (body); \
-    clock_gettime(CLOCK_MONOTONIC, &bench_t1); \
-    polybench_report( \
-        polybench_ns(bench_t0, bench_t1), bench_n, (long long)bench_acc); \
-} while (0)
 
 #endif

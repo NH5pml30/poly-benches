@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import benchgen
 import languages
 
 ROOT = Path(__file__).resolve().parent
@@ -362,6 +363,15 @@ def main() -> int:
                 metavar="MS",
             )
         p.set_defaults(func=func)
+
+    p = sub.add_parser("gen", help="generate committed benchmark sources")
+    p.add_argument("suites", nargs="*", metavar="SUITE")
+    p.add_argument(
+        "--check",
+        action="store_true",
+        help="check that generated sources are up to date",
+    )
+    p.set_defaults(func=benchgen.main)
 
     p = sub.add_parser("disasm", help="build and dump benchmark machine code")
     p.add_argument("benches", nargs="*", metavar="BENCH")

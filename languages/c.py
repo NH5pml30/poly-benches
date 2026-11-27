@@ -8,11 +8,11 @@ from ._util import discovered_variants
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "c", bench)
+    return discovered_variants(root / "c" / "src", bench)
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "c" / f"{bench}-{variant}"
+    source = root / "c" / "src" / f"{bench}-{variant}"
     return source.is_dir() and any(source.glob("*.c"))
 
 

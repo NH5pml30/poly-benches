@@ -8,11 +8,11 @@ from ._util import discovered_variants, sh
 
 
 def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "julia", bench, ".jl")
+    return discovered_variants(root / "julia" / "src", bench, ".jl")
 
 
 def exists(root: Path, bench: str, variant: str) -> bool:
-    return (root / "julia" / f"{bench}-{variant}.jl").is_file()
+    return (root / "julia" / "src" / f"{bench}-{variant}.jl").is_file()
 
 
 def setup(root: Path) -> None:
@@ -37,7 +37,7 @@ def command(root: Path, out: Path, bench: str, variant: str) -> list[str]:
         "julia",
         "--startup-file=no",
         f"--project={root / 'julia'}",
-        str(root / "julia" / f"{bench}-{variant}.jl"),
+        str(root / "julia" / "src" / f"{bench}-{variant}.jl"),
     ]
 
 

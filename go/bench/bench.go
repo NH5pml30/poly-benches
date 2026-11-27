@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"time"
 )
 
 var sink any
@@ -24,18 +23,6 @@ func Iters() int {
 		os.Exit(2)
 	}
 	return n
-}
-
-func Run(iters int, body func() int64) {
-	warm := body()
-	Keep(warm)
-
-	var sum int64
-	start := time.Now()
-	for range iters {
-		sum += body()
-	}
-	Report(time.Since(start).Nanoseconds(), int64(iters), sum)
 }
 
 func Report(ns, iters, sum int64) {
