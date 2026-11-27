@@ -1,7 +1,7 @@
 def measure(iters: str, body: str) -> str:
     return f"""\
-let mut acc: i64 = std::hint::black_box({body});
-acc = 0;
+let warm = std::hint::black_box({body});
+let mut acc: i64 = warm - warm;
 let t0 = std::time::Instant::now();
 for _ in 0..{iters} {{
     acc += {body};

@@ -87,7 +87,7 @@ def _enum(kinds: tuple[Kind, ...]) -> str:
     areas = "\n".join(
         f"            Shape::{k.typ} {{ "
         + ", ".join(k.fields)
-        + " }} => "
+        + " } => "
         + k.area.format(**{f: f for f in k.fields})
         + ","
         for k in kinds

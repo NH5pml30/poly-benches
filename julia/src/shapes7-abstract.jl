@@ -62,19 +62,19 @@ function read_shapes(io)
         isempty(fields) && continue
         kind = fields[1]
         if kind == "rect"
-            push!(shapes, Rect(parse(Int, fields[1]), parse(Int, fields[2])))
+            push!(shapes, Rect(parse(Int, fields[2]), parse(Int, fields[3])))
         elseif kind == "circle"
-            push!(shapes, Circle(parse(Int, fields[1])))
+            push!(shapes, Circle(parse(Int, fields[2])))
         elseif kind == "tri"
-            push!(shapes, Tri(parse(Int, fields[1]), parse(Int, fields[2])))
+            push!(shapes, Tri(parse(Int, fields[2]), parse(Int, fields[3])))
         elseif kind == "square"
-            push!(shapes, Square(parse(Int, fields[1])))
+            push!(shapes, Square(parse(Int, fields[2])))
         elseif kind == "pentagon"
-            push!(shapes, Pentagon(parse(Int, fields[1]), parse(Int, fields[2])))
+            push!(shapes, Pentagon(parse(Int, fields[2]), parse(Int, fields[3])))
         elseif kind == "hexagon"
-            push!(shapes, Hexagon(parse(Int, fields[1]), parse(Int, fields[2])))
+            push!(shapes, Hexagon(parse(Int, fields[2]), parse(Int, fields[3])))
         elseif kind == "ellipse"
-            push!(shapes, Ellipse(parse(Int, fields[1]), parse(Int, fields[2])))
+            push!(shapes, Ellipse(parse(Int, fields[2]), parse(Int, fields[3])))
         else
             exit(1)
         end

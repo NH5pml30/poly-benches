@@ -18,9 +18,9 @@ impl Shape {
 
     fn area(&self) -> i64 {
         match *self {
-            Shape::Rect { w, h }} => w*h,
-            Shape::Circle { r }} => 3*r*r,
-            Shape::Tri { a, b }} => a*b/2,
+            Shape::Rect { w, h } => w*h,
+            Shape::Circle { r } => 3*r*r,
+            Shape::Tri { a, b } => a*b/2,
         }
     }
 }
@@ -66,8 +66,8 @@ fn main() {
     }
     println!("total {}", total);
 
-let mut acc: i64 = std::hint::black_box(total_area(&shapes));
-acc = 0;
+let warm = std::hint::black_box(total_area(&shapes));
+let mut acc: i64 = warm - warm;
 let t0 = std::time::Instant::now();
 for _ in 0..iters {
     acc += total_area(&shapes);

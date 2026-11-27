@@ -50,7 +50,7 @@ struct {k.typ}{subtype}
     parse = []
     for i, k in enumerate(kinds):
         keyword = "if" if i == 0 else "elseif"
-        args = ", ".join(f"parse(Int, fields[{j + 1}])" for j in range(len(k.fields)))
+        args = ", ".join(f"parse(Int, fields[{j + 2}])" for j in range(len(k.fields)))
         parse.append(
             f'        {keyword} kind == "{k.tag}"\n'
             f"            push!(shapes, {k.typ}({args}))"

@@ -168,8 +168,8 @@ fn main() {
     }
     println!("total {}", total);
 
-let mut acc: i64 = std::hint::black_box(total_area(&shapes));
-acc = 0;
+let warm = std::hint::black_box(total_area(&shapes));
+let mut acc: i64 = warm - warm;
 let t0 = std::time::Instant::now();
 for _ in 0..iters {
     acc += total_area(&shapes);
