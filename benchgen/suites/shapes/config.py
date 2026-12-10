@@ -38,7 +38,7 @@ SHAPES: tuple[Kind, ...] = (
          lambda v: v["a"] * v["b"] + v["b"]),
 )
 
-COUNTS = tuple(range(3, 11))
+COUNTS = tuple(range(2, 11))
 
 SCHEMES = {
     "c": [
@@ -91,12 +91,14 @@ def kinds(count: int) -> tuple[Kind, ...]:
 
 
 def instances(count: int) -> list[tuple[str, tuple[int, ...]]]:
+    allowed = {kind.tag for kind in kinds(count)}
     rows = [
         ("rect", (3, 4)),
         ("circle", (2,)),
         ("rect", (5, 6)),
         ("tri", (3, 4)),
     ]
+    rows = [row for row in rows if row[0] in allowed]
     for kind in SHAPES[3:count]:
         rows.append((kind.tag, kind.values))
     return rows

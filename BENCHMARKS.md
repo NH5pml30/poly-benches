@@ -154,7 +154,8 @@ benchmarks/ppc/src/shapes3-c-vtable-same/main.ppc
 benchmarks/ppc/src/shapes3-c-vtable-split/{main.ppc,shape-area.ppc,shape-area.h}
 ```
 
-`shapes4` .. `shapes10` mirror these paths with a `shapesN-` prefix.
+`shapes2` and `shapes4` .. `shapes10` mirror these paths with a `shapesN-`
+prefix; `shapes2` uses only the rect and circle instances.
 
 The runner reports `bench`, `lang`, and `variant` columns. `--lang` still
 selects languages; all available variants for the selected language run.
@@ -188,10 +189,10 @@ The C variants above still provide the compiler-only baseline.
 
 ## Shape-count sweep
 
-`shapes3` is the three-alternative case, `shapes4` .. `shapes10` add alternatives
-in order. They exist to observe switch-lowering and dispatch thresholds as the
-number of alternatives grows; see [DISASM4.md](DISASM4.md) for the four-shape
-dispatch snapshot.
+`shapes2` is the two-alternative case (rect, circle), `shapes3` .. `shapes10`
+add alternatives in order. They exist to observe switch-lowering and dispatch
+thresholds as the number of alternatives grows; see [DISASM4.md](DISASM4.md)
+for the four-shape dispatch snapshot.
 
 All `shapes*` sources and data are generated from
 `benchgen/suites/shapes/`. Change `config.py` or the renderers, run

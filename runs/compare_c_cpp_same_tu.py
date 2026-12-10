@@ -24,7 +24,7 @@ import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "bench.py"
-DEFAULT_BENCHES = [f"shapes{n}" for n in range(3, 11)]
+DEFAULT_BENCHES = [f"shapes{n}" for n in range(2, 11)]
 GRAPH_SERIES = {
     "c": ("C", ("switch-same", "vtable-same")),
     "cpp": (
