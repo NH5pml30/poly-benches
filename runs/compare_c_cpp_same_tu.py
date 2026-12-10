@@ -24,6 +24,7 @@ import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "bench.py"
+DEFAULT_OUT = ROOT / "artifacts" / "graphs" / Path(__file__).stem
 DEFAULT_BENCHES = [f"shapes{n}" for n in range(2, 11)]
 GRAPH_SERIES = {
     "c": ("C", ("switch-same", "vtable-same")),
@@ -163,7 +164,7 @@ def plot_language(
 
     fig.suptitle(f"{title}: ns/iter vs number of alternatives")
     fig.tight_layout()
-    path = out / f"{family}-alternatives.png"
+    path = out / f"{family}-compiler-alternatives.png"
     fig.savefig(path)
     plt.close(fig)
     return path
@@ -177,7 +178,7 @@ def main() -> int:
     parser.add_argument(
         "--out",
         type=Path,
-        default=ROOT / "artifacts" / "graphs",
+        default=DEFAULT_OUT,
         metavar="DIR",
     )
     args = parser.parse_args()

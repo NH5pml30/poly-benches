@@ -223,10 +223,12 @@ with the normal ecosystem commands and commit the lockfiles.
 ./runs/compare_c_cpp_same_tu.py shapes3 --target-ms 200
 ```
 
-`compare_c_cpp_same_tu.py` also writes `artifacts/graphs/c-alternatives.png`
-and `artifacts/graphs/cpp-alternatives.png`, plus `results.json`. Each PNG has
-one subplot per same-TU variant; every subplot compares GCC and Clang across
-the number of alternatives. It needs `matplotlib`; the rest of the runner does
+`compare_c_cpp_same_tu.py` also writes
+`artifacts/graphs/compare_c_cpp_same_tu/c-compiler-alternatives.png`,
+`artifacts/graphs/compare_c_cpp_same_tu/cpp-compiler-alternatives.png`, and
+`artifacts/graphs/compare_c_cpp_same_tu/results.json`. Each PNG has one
+subplot per same-TU variant; every subplot compares GCC and Clang across the
+number of alternatives. It needs `matplotlib`; the rest of the runner does
 not.
 
 `run` continues past per-language/variant failures and exits non-zero if any

@@ -30,7 +30,7 @@ used to generate this report snapshot:
 |---|---|
 | C | GCC 11.4.0, `-O3 -DNDEBUG` |
 | C++ | GCC 11.4.0, `-O3 -DNDEBUG` |
-| Go | Go 1.27.4 |
+| Go | Go 1.26.8 |
 | Rust | rustc 1.100.0, release |
 | Julia | Julia 1.13.4, JIT |
 | PPC | ppchibicc `976d561` |
@@ -54,8 +54,8 @@ host reading this file. Regenerate with `./bench.py disasm shapes4` and
 | C++ | `variant-split` | `main` 0x28e8, `_S_vtable` dispatch | variant-index function table; callees out of line | yes |
 | C++ | `virtual-same` | `main` 0x2940 | vtable slot `+0x18` | yes |
 | C++ | `virtual-split` | `main` 0x2910 | vtable slot `+0x18` | yes |
-| Go | `switch` | `main.main` 0x49ede0 | tag compare chain | no |
-| Go | `iface` | `main.main` 0x49efeb | itab slot `+0x18` | yes |
+| Go | `switch` | `main.main` 0x4a3165 | tag compare chain | no |
+| Go | `iface` | `main.main` 0x4a33f9 | itab slot `+0x18` | yes |
 | Rust | `enum` | `shapes4_enum::main` 0x173d0 | discriminant jump table | yes |
 | Rust | `dyn` | `shapes4_dyn::main` 0x178e0 | vtable slot `+0x20` | yes |
 | Julia | `union` | `_mapreduce` loop `L486` 0xd796 | union-tag jump table | yes |
@@ -360,47 +360,115 @@ methods live in the split TU.
 ## Go
 
 Go has a single variant per dispatch style; there is no `-same`/`-split` pair.
-`totalArea` is inlined into `main.main` in both.
+Both `totalArea` and `Shape.Area` are inlined into `main.main`. The `switch`
+variant now uses an indexed loop and pointer receiver, so `Area` reads fields
+directly from the slice element; no stack copy is emitted.
 
 ### `switch`
 
-Four kinds still compile to a compare chain. `Shape` is 56 bytes and the value
-receiver copies it into the frame.
+The timed loop with its branches annotated. Every branch target is listed
+below the snippet.
 
 ```asm
-  main.go:112		0x49ede0		4885d2				TESTQ DX, DX
-  main.go:112		0x49ede3		0f8ecf000000			JLE 0x49eeb8
-  main.go:61		0x49edf4		4883c738			ADDQ $0x38, DI
-  main.go:62		0x49edf8		4d01eb				ADDQ R13, R11
-  main.go:61		0x49ee00		4d85c0				TESTQ R8, R8
-  main.go:61		0x49ee03		7ecc				JLE 0x49edd1
-  main.go:61		0x49ee05		4c8d6c2478			LEAQ 0x78(SP), R13
-...
-  main.go:46		0x49ee31		440fb66c2478			MOVZX 0x78(SP), R13
-  main.go:46		0x49ee37		4180fd01			CMPL R13, $0x1
-  main.go:49		0x49ee3b		7730				JA 0x49ee6d
-  main.go:48		0x49ee55		4d0fafef			IMULQ R15, R13
-...
-  main.go:51		0x49ee6d		4180fd02			CMPL R13, $0x2
-  main.go:52		0x49ee83		4d0fafef			IMULQ R15, R13
-  main.go:53		0x49ee99		4180fd03			CMPL R13, $0x3
-  main.go:54		0x49eea7		4d0fafed			IMULQ R13, R13
+; outer iteration loop
+4a313f  ADDQ R11,R9          ; sum += inner total
+4a3142  INCQ R8              ; next iteration
+4a3145  CMPQ DI,R8
+4a3148  JLE  4a31d6          ; exit outer loop
+4a314e  XORL R10,R10         ; inner index = 0
+4a3151  XORL R11,R11         ; inner total = 0
+4a3154  JMP  4a3160          ; first entry to inner condition
+
+; inner-loop tail: every area case jumps here
+4a3156  ADDQ R12,R11         ; inner total += area
+4a3159  INCQ R10
+4a3160  CMPQ R10,DX
+4a3163  JGE  4a313f          ; inner loop done -> outer accumulation
+
+; indexed load: pointer receiver, no copy
+4a3165  IMULQ $0x38,R10,R12  ; 56-byte element offset
+4a3169  MOVZX 0(R12)(SI*1),R13 ; tag
+4a316e  CMPL R13,$0x1
+4a3172  JA    4a3199        ; tag > 1: skip rect/circle
+4a3174  TESTL R13,R13
+4a3177  JNE   4a3189        ; tag != 0: skip rect
+; tag = 0: rect
+4a3179  MOVQ 0x8(R12)(SI*1),R13
+4a317e  MOVQ 0x10(R12)(SI*1),R12
+4a3183  IMULQ R13,R12
+4a3187  JMP   4a3156        ; case end -> loop tail
+4a3189  ; tag = 1: circle (straight-line, omitted)
+4a3197  JMP   4a3156
+4a3199  CMPL R13,$0x2
+4a319d  JNE   4a31c0        ; tag != 2: check square/default
+4a319f  ; tag = 2: tri (straight-line, omitted)
+4a31bc  JMP   4a3156
+4a31c0  CMPL R13,$0x3
+4a31c4  JNE   4a31d1        ; tag != 3: default
+4a31c6  MOVQ 0x30(R12)(SI*1),R12 ; tag = 3: square
+4a31cb  IMULQ R12,R12
+4a31cf  JMP   4a3156        ; case end -> loop tail
+4a31d1  XORL R12,R12         ; unknown tag: area 0
+4a31d4  JMP   4a3156
 ```
 
-No indirect jump appears in the loop.
+| Jump | Target | Direction | Role |
+|---|---|---|---|
+| `4a3148 JLE` | `4a31d6` | forward | exit the outer `iters` loop |
+| `4a3154 JMP` | `4a3160` | forward | first entry to the inner condition |
+| `4a3163 JGE` | `4a313f` | backward | inner loop finished; go to outer accumulation |
+| `4a3172 JA` | `4a3199` | forward | tag > 1; skip rect/circle tests |
+| `4a3177 JNE` | `4a3189` | forward | tag != 0; skip rect |
+| `4a319d JNE` | `4a31c0` | forward | tag != 2 (not tri); test square |
+| `4a31c4 JNE` | `4a31d1` | forward | tag != 3 (not square); default zero |
+| case-end `JMP`s | `4a3156` | backward | rect/circle/tri/square end -> inner-loop tail |
+
+The inner loop closes by **fall-through** from `4a315c` into `4a3160`; the
+`JGE` at `4a3163` is the loop-exit edge, and the case-end jumps return to the
+loop tail without re-testing the condition themselves.
 
 ### `iface`
 
-The interface value is still an `(itab, data)` pair with `Area` at `itab+0x18`.
+The interface value is an `(itab, data)` pair with `Area` at `itab+0x18`.
+The indexed loop removes the range-copy of the interface value.
 
 ```asm
-  main.go:41		0x49f021		488b4708			MOVQ 0x8(DI), AX
-  main.go:41		0x49f025		488b0f				MOVQ 0(DI), CX
-  main.go:42		0x49f028		488b4918			MOVQ 0x18(CX), CX
-  main.go:42		0x49f02c		ffd1				CALL CX
-  main.go:41		0x49f036		4883c710			ADDQ $0x10, DI
-  main.go:42		0x49f03f		4c8d2401			LEAQ 0(CX)(AX*1), R12
+; outer loop tail
+4a33cd  ADDQ R11,R9          ; sum += inner total
+4a33d0  INCQ R8              ; next iteration
+4a33d3  MOVQ R9,0x60(SP)     ; spill outer total
+4a33e0  CMPQ DI,R8
+4a33e3  JLE  4a346e          ; exit outer loop
+4a33e9  MOVQ R8,0xd0(SP)
+4a33f1  XORL R10,R10         ; inner index = 0
+4a33f4  XORL R11,R11         ; inner total = 0
+4a33f7  JMP  4a3464          ; first entry to inner condition
+
+; inner body
+4a33f9  MOVQ R10,0x80(SP)    ; save index
+4a3406  SHLQ $0x4,R10        ; 16-byte interface offset
+4a340a  MOVQ 0(SI)(R10*1),CX ; itab
+4a340e  MOVQ 0x8(SI)(R10*1),AX ; data
+4a3413  MOVQ 0x18(CX),CX     ; Area slot
+4a3417  CALL CX
+4a3419  MOVQ 0x48(SP),CX     ; old inner total
+4a341e  LEAQ 0(CX)(AX*1),R11 ; inner total += result
+4a3422  MOVQ 0x80(SP),R10    ; restore index
+4a342a  INCQ R10
+4a342d  ; restore loop state (straight-line, omitted)
+
+; inner condition / loop closure
+4a3464  CMPQ R10,DX
+4a3467  JL    4a33f9        ; backedge to inner body
+4a3469  JMP   4a33cd        ; inner done -> outer accumulation
 ```
+
+| Jump | Target | Direction | Role |
+|---|---|---|---|
+| `4a33e3 JLE` | `4a346e` | forward | exit the outer `iters` loop |
+| `4a33f7 JMP` | `4a3464` | forward | first entry to the inner condition |
+| `4a3467 JL` | `4a33f9` | backward | inner-loop backedge to the body |
+| `4a3469 JMP` | `4a33cd` | backward | inner loop finished; go to outer accumulation |
 
 ## Rust
 

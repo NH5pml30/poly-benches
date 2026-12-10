@@ -21,7 +21,7 @@ Toolchains used to generate this report snapshot:
 |---|---|
 | C | GCC 11.4.0, `-O3 -DNDEBUG` |
 | C++ | GCC 11.4.0, `-O3 -DNDEBUG` |
-| Go | Go 1.27.4 |
+| Go | Go 1.26.8 |
 | Rust | rustc 1.100.0, release |
 | Julia | Julia 1.13.4, JIT |
 | PPC | ppchibicc `976d561` |
@@ -353,56 +353,123 @@ Observed difference: none. `virtual` is indirect in both variants.
 
 ## Go
 
+Go has a single variant per dispatch style; there is no `-same`/`-split` pair.
+At three shapes `Shape` is 48 bytes: the tag plus five `int` fields. The
+`switch` variant uses an indexed loop and pointer receiver, so `Area` reads
+fields directly from the slice element; no stack copy is emitted.
+
 ### `switch` — `benchmarks/go/src/shapes3-switch/main.go`
 
 The timed loop is in `main.main`; `totalArea` and `Shape.Area` are inlined.
-`Shape` is a 48-byte struct with the tag at offset 0. The value receiver
-`Area()` forces a 48-byte copy of the element into the main frame.
+Every branch target is listed below the snippet.
 
 ```asm
-main.go:42	0x49ecd4	MOVZX 0x78(SP), R13
-main.go:43	0x49ecda	TESTL R13, R13
-main.go:43	0x49ecdd	JNE 0x49ecf5
-main.go:44	0x49ecdf	MOVQ 0x80(SP), R13
-main.go:44	0x49ece7	MOVQ 0x88(SP), R15
-main.go:44	0x49ecef	IMULQ R15, R13
-main.go:45	0x49ecf5	CMPL R13, $0x1
-main.go:45	0x49ecf9	JNE 0x49ed0d
-main.go:46	0x49ed03	IMULQ R15, R15
-main.go:46	0x49ed07	LEAQ 0(R15)(R15*2), R13
-main.go:47	0x49ed0d	CMPL R13, $0x2
-main.go:48	0x49ed23	IMULQ R13, R15
-...
-main.go:56	0x49eca3	ADDQ $0x30, DI
-main.go:56	0x49eca7	ADDQ R13, R11
-main.go:55	0x49ecaa	DECQ R8
-main.go:55	0x49ecad	TESTQ R8, R8
-main.go:55	0x49ecb0	JLE 0x49ec83
+; outer iteration loop
+4a302a  ADDQ R11,R9          ; sum += inner total
+4a302d  INCQ R8              ; next iteration
+4a3030  CMPQ DI,R8
+4a3033  JLE  4a30ac          ; exit outer loop
+4a3035  XORL R10,R10         ; inner index = 0
+4a3038  XORL R11,R11         ; inner total = 0
+4a303b  JMP  4a3043          ; first entry to inner condition
+
+; inner-loop tail: every area case jumps here
+4a303d  ADDQ R12,R11         ; inner total += area
+4a3040  INCQ R10
+4a3043  CMPQ R10,DX
+4a3046  JGE  4a302a          ; inner loop done -> outer accumulation
+
+; indexed load: pointer receiver, no copy
+4a3048  LEAQ 0(R10)(R10*2),R12
+4a304c  SHLQ $0x4,R12        ; 48-byte element offset
+4a3050  MOVZX 0(SI)(R12*1),R13 ; tag
+4a3055  TESTL R13,R13
+4a3058  JNE   4a306a        ; tag != 0: skip rect
+; tag = 0: rect
+4a305a  MOVQ 0x8(SI)(R12*1),R13
+4a305f  MOVQ 0x10(SI)(R12*1),R12
+4a3064  IMULQ R13,R12
+4a3068  JMP   4a303d        ; case end -> loop tail
+4a306a  CMPL R13,$0x1
+4a306e  JNE   4a3082        ; tag != 1: skip circle
+; tag = 1: circle
+4a3070  MOVQ 0x18(SI)(R12*1),R13
+4a3075  IMULQ R13,R13
+4a3079  LEAQ 0(R13)(R13*2),R12
+4a3080  JMP   4a303d        ; case end -> loop tail
+4a3082  CMPL R13,$0x2
+4a3086  JNE   4a30a7        ; tag != 2: default
+; tag = 2: tri
+4a3088  MOVQ 0x20(SI)(R12*1),R13
+4a308d  MOVQ 0x28(SI)(R12*1),R15
+4a3092  IMULQ R13,R15
+4a3096  MOVQ R15,R13
+4a3099  SHRQ $0x3f,R15
+4a309d  ADDQ R13,R15
+4a30a2  SARQ $0x1,R12
+4a30a5  JMP   4a303d        ; case end -> loop tail
+4a30a7  XORL R12,R12         ; unknown tag: area 0
+4a30aa  JMP   4a303d
 ```
 
-The switch is a tag compare chain. The 48-byte copy is visible in the loop; a
-pointer-based Go variant would avoid it.
+| Jump | Target | Direction | Role |
+|---|---|---|---|
+| `4a3033 JLE` | `4a30ac` | forward | exit the outer `iters` loop |
+| `4a303b JMP` | `4a3043` | forward | first entry to the inner condition |
+| `4a3046 JGE` | `4a302a` | backward | inner loop finished; go to outer accumulation |
+| `4a3058 JNE` | `4a306a` | forward | tag != 0 (not rect); test circle |
+| `4a306e JNE` | `4a3082` | forward | tag != 1 (not circle); test tri |
+| `4a3086 JNE` | `4a30a7` | forward | tag != 2 (not tri); default zero |
+| case-end `JMP`s | `4a303d` | backward | rect/circle/tri/default end -> inner-loop tail |
+
+The inner loop closes by **fall-through** from `4a3040` into `4a3043`; the
+`JGE` at `4a3046` is the loop-exit edge, and the case-end jumps return to the
+loop tail without re-testing the condition themselves.
 
 ### `iface` — `benchmarks/go/src/shapes3-iface/main.go`
 
 The timed loop is in `main.main`; `totalArea` is inlined into it. An interface
 value is an `(itab, data)` pair; `Area` is the first method in the itab's
-function table, at `itab+0x18`.
+function table, at `itab+0x18`. The indexed loop removes the range-copy of the
+interface value.
 
 ```asm
-main.go:36	0x49ef21	MOVQ 0x8(DI), AX
-main.go:36	0x49ef25	MOVQ 0(DI), CX
-main.go:37	0x49ef28	MOVQ 0x18(CX), CX
-main.go:37	0x49ef2c	CALL CX
-main.go:36	0x49ef36	ADDQ $0x10, DI
-main.go:37	0x49ef3f	LEAQ 0(CX)(AX*1), R12
-...
-main.go:36	0x49ef4b	DECQ R8
-main.go:36	0x49ef85	TESTQ R8, R8
-main.go:36	0x49ef88	JG 0x49ef0c
-...
-main.go:85	0x49eedf	ADDQ R12, SI
+; outer loop tail
+4a32ca  ADDQ R11,R9          ; sum += inner total
+4a32cd  INCQ R8              ; next iteration
+4a32d0  MOVQ R9,0x60(SP)     ; spill outer total
+4a32d5  CMPQ DI,R8
+4a32d8  JLE  4a3365          ; exit outer loop
+4a32de  MOVQ R8,0xd0(SP)
+4a32e6  XORL R10,R10         ; inner index = 0
+4a32e9  XORL R11,R11         ; inner total = 0
+4a32ec  JMP  4a3359          ; first entry to inner condition
+
+; inner body
+4a32ee  MOVQ R10,0x80(SP)    ; save index
+4a32fb  SHLQ $0x4,R10        ; 16-byte interface offset
+4a32ff  MOVQ 0(SI)(R10*1),CX ; itab
+4a3303  MOVQ 0x8(SI)(R10*1),AX ; data
+4a3308  MOVQ 0x18(CX),CX     ; Area slot
+4a330c  CALL CX
+4a330e  MOVQ 0x48(SP),CX     ; old inner total
+4a3313  LEAQ 0(CX)(AX*1),R11 ; inner total += result
+4a3317  MOVQ 0x80(SP),R10    ; restore index
+4a331f  INCQ R10
+4a3322  ; restore loop state (straight-line, omitted)
+
+; inner condition / loop closure
+4a3359  CMPQ R10,DX
+4a335c  JL    4a32ee        ; backedge to inner body
+4a3360  JMP   4a32ca        ; inner done -> outer accumulation
 ```
+
+| Jump | Target | Direction | Role |
+|---|---|---|---|
+| `4a32d8 JLE` | `4a3365` | forward | exit the outer `iters` loop |
+| `4a32ec JMP` | `4a3359` | forward | first entry to the inner condition |
+| `4a335c JL` | `4a32ee` | backward | inner-loop backedge to the body |
+| `4a3360 JMP` | `4a32ca` | backward | inner loop finished; go to outer accumulation |
 
 No tag test is emitted in the loop: the itab lookup and indirect call replace
 the switch.

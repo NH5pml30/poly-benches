@@ -58,18 +58,18 @@ func (Trapezoid) Name() string { return "trapezoid" }
 func (r Trapezoid) Area() int { return (r.A+r.B)*2 }
 func totalArea(shapes []Shape) int64 {
 	var total int64
-	for _, shape := range shapes {
-		total += int64(shape.Area())
+	for i := range shapes {
+		total += int64(shapes[i].Area())
 	}
 	return total
 }
 
 func formatResult(shapes []Shape) {
 	total := 0
-	for _, shape := range shapes {
-		area := shape.Area()
+	for i := range shapes {
+		area := shapes[i].Area()
 		total += area
-		fmt.Printf("%s %d\n", shape.Name(), area)
+		fmt.Printf("%s %d\n", shapes[i].Name(), area)
 	}
 	fmt.Printf("total %d\n", total)
 }
