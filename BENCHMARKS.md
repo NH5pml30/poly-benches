@@ -73,11 +73,11 @@ C and C++ use `-O3 -DNDEBUG` without LTO; LTO would erase the boundary and is
 not used.
 
 Rust has no translation-unit variants in this matrix. rustc inlines crate-wide
-at `-O3`; a separate library crate did not stop it. `#[inline(never)]` forbids
-inlining but does not create a translation-unit boundary (the call can still be
-specialized), and it made the crate-split call GOT-indirect rather than a plain
-cross-unit call. That measures an inlining switch, not the same axis as C/C++
-or PPC, so Rust keeps the plain `enum`/`dyn` variants.
+at `-O3`; a separate library crate did not stop it. The `-noinline` variants
+add `#[inline(never)]` to the `area` methods in the same crate. That measures
+an inlining switch, not a translation-unit boundary; the plain `enum`/`dyn`
+variants are the inlinable arm. A crate split would add a build boundary
+without stopping inlining.
 
 PPC `case`/`union` come in open and closed forms. The open forms omit `const`;
 ppchibicc disables its local closed-family catalog for them, so `-same` and
@@ -91,9 +91,15 @@ native ppchibicc has no optimizer; the LLVM backend inlines within a benchmark
 translation unit at `-O2`. Split helpers remain separate objects and are called
 across the TU boundary because the build does not use LTO.
 
-Go has no such axis (a package is compiled as a unit and inline bodies travel
-in export data). Julia JIT-compiles each specialization, so there is no
-translation-unit boundary either.
+Go has no TU axis (a package is compiled as a unit and inline bodies travel in
+export data). The `-noinline` variants add `//go:noinline` to the `Area`
+handlers in the same package; they measure handler inlining, not a package
+split.
+
+Julia JIT-compiles each specialization, so there is no translation-unit
+boundary. Its `-noinline` variants add `Base.@noinline` to the `area` methods.
+They measure handler inlining; `abstract` dispatch is already indirect, while
+`union` normally benefits from inlining/union-splitting.
 
 ## Layout and interpretation
 
@@ -120,8 +126,8 @@ dispatch body was inlined or arrived as a cross-unit call.
 
 Variants are named after the scheme (`switch`, `vtable`, `variant`, `virtual`,
 `enum`, `dyn`, `iface`, `union`, `union-const`, `abstract`, `case`,
-`case-const`, `c-switch`, `c-vtable`) plus the translation-unit suffix where the
-axis exists:
+`case-const`, `c-switch`, `c-vtable`) plus the `-same`/`-split` suffix where the
+TU axis exists, or `-noinline` for the Go/Rust/Julia inlining arm:
 
 ```text
 benchmarks/c/src/shapes3-switch-same/main.c
@@ -135,11 +141,17 @@ benchmarks/cpp/src/shapes3-variant-split/{main.cpp,shape-area.cpp,shape-area.h,s
 benchmarks/cpp/src/shapes3-virtual-same/main.cpp
 benchmarks/cpp/src/shapes3-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
 benchmarks/rust/src/bin/shapes3-enum.rs
+benchmarks/rust/src/bin/shapes3-enum-noinline.rs
 benchmarks/rust/src/bin/shapes3-dyn.rs
+benchmarks/rust/src/bin/shapes3-dyn-noinline.rs
 benchmarks/go/src/shapes3-switch/main.go
+benchmarks/go/src/shapes3-switch-noinline/main.go
 benchmarks/go/src/shapes3-iface/main.go
+benchmarks/go/src/shapes3-iface-noinline/main.go
 benchmarks/julia/src/shapes3-union.jl
+benchmarks/julia/src/shapes3-union-noinline.jl
 benchmarks/julia/src/shapes3-abstract.jl
+benchmarks/julia/src/shapes3-abstract-noinline.jl
 benchmarks/ppc/src/shapes3-union-split/{main.ppc,shape-area.ppc,shape.h}
 benchmarks/ppc/src/shapes3-union-same/{main.ppc,shape-area.inc,shape.h}
 benchmarks/ppc/src/shapes3-union-const-split/{main.ppc,shape-area.ppc,shape.h}

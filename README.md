@@ -39,8 +39,11 @@ at `.githooks` (`git config core.hooksPath .githooks`).
 C, C++, and PPC variants also come in two translation-unit arrangements:
 `-same` keeps the dispatch layer in the benchmark TU, `-split` compiles it as a
 second TU. The sources are duplicated per variant; there is no build-system
-switch. Rust, Go, and Julia have no such axis; see
-[BENCHMARKS.md](BENCHMARKS.md) for the Rust rationale.
+switch. Go, Rust, and Julia have no TU axis, but also provide a `-noinline`
+variant: the handlers are marked `//go:noinline`, `#[inline(never)]`, or
+`Base.@noinline` to model the non-inlinable arm. That is an inlining axis, not
+a translation-unit boundary. See [BENCHMARKS.md](BENCHMARKS.md) for the
+rationale.
 
 ## Benchmark protocol
 

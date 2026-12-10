@@ -55,11 +55,17 @@ host reading this file. Regenerate with `./bench.py disasm shapes4` and
 | C++ | `virtual-same` | `main` 0x2940 | vtable slot `+0x18` | yes |
 | C++ | `virtual-split` | `main` 0x2910 | vtable slot `+0x18` | yes |
 | Go | `switch` | `main.main` 0x4a3165 | tag compare chain | no |
+| Go | `switch-noinline` | `main.main` 0x4a318c | direct call to `(*Shape).Area` | no |
 | Go | `iface` | `main.main` 0x4a33f9 | itab slot `+0x18` | yes |
+| Go | `iface-noinline` | `main.main` | itab slot `+0x18`; `Area` bodies out of line | yes |
 | Rust | `enum` | `shapes4_enum::main` 0x173d0 | discriminant jump table | yes |
+| Rust | `enum-noinline` | `main`/`total_area` | call to `Shape::area` | no |
 | Rust | `dyn` | `shapes4_dyn::main` 0x178e0 | vtable slot `+0x20` | yes |
+| Rust | `dyn-noinline` | `main`/`total_area` | vtable slot `+0x20` | yes |
 | Julia | `union` | `_mapreduce` loop `L486` 0xd796 | union-tag jump table | yes |
+| Julia | `union-noinline` | `_mapreduce` | out-of-line `area` calls | no |
 | Julia | `abstract` | `mapreduce_impl` loop `L416` 0xe0a0 | two `ijl_apply_generic` calls per element | yes |
+| Julia | `abstract-noinline` | `mapreduce_impl` | `ijl_apply_generic` | yes |
 | PPC | `case-same`, `case-const-same`, `union-same`, `union-const-same` | `total_area` 0x402245 (open) / 0x401ff7 (closed) | `__ppc_ShapeArea_table[tag]` | yes |
 | PPC | `case-split`, `case-const-split`, `union-split`, `union-const-split` | `total_area` 0x402245 (open) / 0x401ff7 (closed) | `__ppc_ShapeArea_table[tag]` | yes |
 | PPC | `c-switch-same` | `total_area` 0x401a5a | tag compare chain in `shape_area` 0x401b5d | no |
@@ -909,6 +915,42 @@ The same slot call, with the concrete `area` methods in the split TU.
   401485:	jne    401470 <main+0x2d0>
 ```
 
+## Noinline variants
+
+Go, Rust, and Julia also have `-noinline` variants. They keep the same
+representation and layout as the normal variant but forbid handler inlining;
+they are not translation-unit splits.
+
+- Go: `//go:noinline` on `(*Shape).Area`; interface variants mark each
+  concrete `Area` method.
+- Rust: `#[inline(never)]` on `Shape::area` or each trait-impl `area`.
+- Julia: `Base.@noinline` on each `area` method.
+
+The Go `switch-noinline` timed loop now contains a direct call:
+
+```asm
+  main.go:66  4a318c  CALL main.(*Shape).Area(SB)
+```
+
+Rust `enum-noinline` calls the out-of-line method:
+
+```asm
+  af30  mov  rdi,r14
+  af33  call b380 <shapes4_enum_noinline::Shape::area>
+```
+
+Julia `union-noinline` keeps the union tag dispatch but calls `area` out of
+line:
+
+```asm
+  movabs rax, offset area
+  call   rax
+```
+
+`iface`, `dyn`, and `abstract` already use indirect dispatch; `noinline` mainly
+makes their handler bodies opaque. With `noinline`, `union` loses its
+union-splitting/inlining advantage while `abstract` changes little.
+
 ## Interpretation
 
 - Four alternatives sit on the threshold. GCC 11.4.0's C
@@ -927,10 +969,12 @@ The same slot call, with the concrete `area` methods in the split TU.
   out-of-line `Rect::area`, `Circle::area`, `Tri::area`, or `Square::area`
   instead of containing the inlined arithmetic. So the TU split doubles the
   control transfers per element without changing the dispatch table.
-- Go and Julia do not have a pair: `switch`/`iface` and `union`/`abstract` are
-  fixed representations. Julia's `abstract` at four subtypes exceeds its
-  union-splitting limit and falls back to two `jl_apply_generic` calls per
-  element, which is why it is much slower than `union`.
+- Go, Rust, and Julia have inline/noinline pairs for each representation
+  (`switch`/`iface`, `enum`/`dyn`, `union`/`abstract`). These are inlining
+  variants, not translation-unit splits. Julia's `abstract` at four subtypes
+  exceeds its union-splitting limit and falls back to two `jl_apply_generic`
+  calls per element, which is why it is much slower than `union` even without
+  `noinline`.
 - PPC `case`/`union` (open and `-const`) both use the
   `__ppc_ShapeArea_table[tag]` function-pointer-table path natively, so the
   split changes only the table base. Under PPC LLVM, open variants keep the

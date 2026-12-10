@@ -50,11 +50,17 @@ host reading this file. Regenerate with `./bench.py disasm shapes3` and
 | C++ | `virtual-same` | `main` (inlined `total_area`) | vtable load, slot `+0x18` | yes |
 | C++ | `virtual-split` | `main` (inlined `total_area`) | vtable load, slot `+0x18` | yes |
 | Go | `switch` | `main.main` | tag compare chain | no |
+| Go | `switch-noinline` | `main.main` 0x4a3092 | direct call to `(*Shape).Area` | no |
 | Go | `iface` | `main.main` | itab load, slot `+0x18` | yes |
+| Go | `iface-noinline` | `main.main` | itab load, slot `+0x18`; `Area` bodies out of line | yes |
 | Rust | `enum` | `shapes3_enum::main` | discriminant compare chain | no |
+| Rust | `enum-noinline` | `main`/`total_area` | call to `Shape::area` | no |
 | Rust | `dyn` | `shapes3_dyn::main` | fat-pointer vtable load, slot `+0x20` | yes |
+| Rust | `dyn-noinline` | `main`/`total_area` | vtable slot `+0x20` | yes |
 | Julia | `union` | 6-arg `mapreduce_impl` | inline tag-byte compare chain | no |
+| Julia | `union-noinline` | `_mapreduce` | out-of-line `area` calls | no |
 | Julia | `abstract` | 6-arg `mapreduce_impl` | boxed pointer, type-id compare chain | no |
+| Julia | `abstract-noinline` | `mapreduce_impl` | `ijl_apply_generic` | yes |
 | PPC | `case-same`, `case-const-same`, `union-same`, `union-const-same` | `total_area` | generated table `__ppc_ShapeArea_table[tag]` | yes |
 | PPC | `case-split`, `case-const-split`, `union-split`, `union-const-split` | `total_area` | generated table `__ppc_ShapeArea_table[tag]` | yes |
 | PPC | `c-switch-same` | `total_area` → `shape_area` | direct call, then tag compare chain | no |
@@ -1081,6 +1087,42 @@ calls.
 | PPC LLVM `c-vtable-*` | `[vt+8]` | `Shape *` |
 | PPC LLVM `case-*`/`union-*` | `table[tag]` | tag in object |
 
+## Noinline variants
+
+Go, Rust, and Julia also have `-noinline` variants. They keep the same
+representation and layout as the normal variant but forbid handler inlining;
+they are not translation-unit splits.
+
+- Go: `//go:noinline` on `(*Shape).Area`; interface variants mark each
+  concrete `Area` method.
+- Rust: `#[inline(never)]` on `Shape::area` or each trait-impl `area`.
+- Julia: `Base.@noinline` on each `area` method.
+
+The Go `switch-noinline` timed loop now contains a direct call:
+
+```asm
+  main.go:60  0x4a3092  CALL main.(*Shape).Area(SB)
+```
+
+Rust `enum-noinline` calls the out-of-line method:
+
+```asm
+  ad40  mov  rdi,r14
+  ad43  call b170 <shapes3_enum_noinline::Shape::area>
+```
+
+Julia `union-noinline` keeps the union tag dispatch but calls `area` out of
+line:
+
+```asm
+  movabs rax, offset area
+  call   rax
+```
+
+`iface`, `dyn`, and `abstract` already use indirect dispatch; `noinline` mainly
+makes their handler bodies opaque. With `noinline`, `union` loses its
+union-splitting/inlining advantage while `abstract` changes little.
+
 ## Notes
 
 - All snippets are from `build/disasm/shapes3/` generated for the toolchain
@@ -1101,5 +1143,6 @@ calls.
 - Julia's `mapreduce_impl` is an internal Base API. The dump pins the 6-arg
   specialization by signature; a Julia version change can alter the loop
   structure.
-- Go's `switch` copy of the 48-byte value is a property of the benchmark's
-  value receiver, not of the tag dispatch itself.
+- Go's `switch` and `switch-noinline` use an indexed loop and pointer
+  receiver. The normal variant reads fields directly from the slice element;
+  `noinline` adds a call to `(*Shape).Area`.

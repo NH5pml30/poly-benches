@@ -2,15 +2,20 @@
 """Plot ns/iter against the number of alternatives across implementations.
 
 One image is written per language, containing all of that language's variants.
-C, C++, and PPC/LLVM therefore show both ``-same`` and ``-split`` in the same
-plot; Rust, Go, and Julia have no TU axis.
+C, C++, and PPC/LLVM show ``-same`` and ``-split``; Go, Rust, and Julia show
+their ``inline`` and ``-noinline`` variants.
 
-A combined image overlays the split variants of C ``switch``, C++
-``variant``/``virtual``, the non-const PPC/LLVM cases (``case``/``union``),
-and every Rust, Go, and Julia case.
+Two combined images are written. One overlays the split/noinline variants:
+C ``switch``, C++ ``variant``/``virtual``, the non-const PPC/LLVM cases
+(``case``/``union``), and the noinline variants of Go, Rust, and Julia. The
+other overlays the same/inline variants of the same schemes.
 
-Per-language graphs color each scheme, draw ``-same`` lines dashed and
-``-split`` lines solid, and give each case a distinct marker shape. Markers are
+Pass ``--results PATH`` to render an existing results JSON without running or
+rebuilding the benchmarks.
+
+Per-language graphs color each scheme, draw inlinable lines (``-same`` or
+``inline``) dashed and opaque lines (``-split`` or ``-noinline``) solid, and
+give each case a distinct marker shape. Markers are
 shown only when a graph has more than three series. Any graph whose maximum
 ns/iter exceeds 100 uses a logarithmic y-axis, labeled as such with plain tick
 values including intermediate values.
@@ -74,7 +79,9 @@ SCHEMES = {
     "julia": (("Julia", "union"), ("Julia", "abstract")),
 }
 TU_LANGS = {"c", "cpp", "ppc_llvm"}
+NOINLINE_LANGS = {"go", "rust", "julia"}
 AXES = ("same", "split")
+NOINLINE_AXES = ("inline", "noinline")
 
 # One color per language; markers distinguish the individual cases.
 LANG_COLORS = {
@@ -121,7 +128,6 @@ class Case(NamedTuple):
     label: str
     scheme: str
     axis: str
-    marker: str
 
 
 def compiler_name(compiler: str) -> str:
@@ -152,22 +158,27 @@ def build_cases() -> list[Case]:
     result = []
     for lang, schemes in SCHEMES.items():
         for display, scheme in schemes:
-            entries = (
-                [
+            if lang in TU_LANGS:
+                entries = [
                     (f"{scheme}-{axis}", f"{display} {scheme}-{axis}", axis)
                     for axis in AXES
                 ]
-                if lang in TU_LANGS
-                else [(scheme, f"{display} {scheme}", "")]
-            )
+            elif lang in NOINLINE_LANGS:
+                entries = [
+                    (scheme, f"{display} {scheme}-inline", "inline"),
+                    (
+                        f"{scheme}-noinline",
+                        f"{display} {scheme}-noinline",
+                        "noinline",
+                    ),
+                ]
+            else:
+                entries = [(scheme, f"{display} {scheme}", "")]
             for variant, label, axis in entries:
                 if lang in COMPILERS:
                     label += f" ({COMPILERS[lang]})"
-                result.append(Case(lang, variant, label, scheme, axis, ""))
-    return [
-        case._replace(marker=MARKERS[index])
-        for index, case in enumerate(result)
-    ]
+                result.append(Case(lang, variant, label, scheme, axis))
+    return result
 
 
 CASES = build_cases()
@@ -188,6 +199,22 @@ def combined_cases() -> list[Case]:
         if schemes is not None and case.scheme not in schemes:
             continue
         if case.lang in TU_LANGS and case.axis != "split":
+            continue
+        if case.lang in NOINLINE_LANGS and case.axis != "noinline":
+            continue
+        selected.append(case)
+    return selected
+
+
+def combined_inline_cases() -> list[Case]:
+    selected = []
+    for case in CASES:
+        schemes = COMBINED_SCHEMES[case.lang]
+        if schemes is not None and case.scheme not in schemes:
+            continue
+        if case.lang in TU_LANGS and case.axis != "same":
+            continue
+        if case.lang in NOINLINE_LANGS and case.axis != "inline":
             continue
         selected.append(case)
     return selected
@@ -228,6 +255,11 @@ def run_benchmarks(benches: list[str], target_ms: int) -> list[dict]:
         return json.loads(results_path.read_text())["rows"]
 
 
+def load_results(path: Path) -> list[dict]:
+    data = json.loads(path.read_text())
+    return data["rows"] if isinstance(data, dict) else data
+
+
 def plain_tick(value: float, _position: int) -> str:
     return f"{value:.0f}" if value >= 1 else f"{value:g}"
 
@@ -239,6 +271,7 @@ def plot_cases(
     benches: list[str],
     path: Path,
     color_by_scheme: bool = False,
+    solid_lines: bool = False,
 ) -> Path:
     xs = [alternatives(bench) for bench in benches]
     series = []
@@ -278,7 +311,7 @@ def plot_cases(
                 ]
 
     fig, ax = plt.subplots(figsize=(12.8, 7.2))
-    for case, points in series:
+    for index, (case, points) in enumerate(series):
         color = (
             scheme_colors[case.scheme]
             if color_by_scheme
@@ -289,8 +322,16 @@ def plot_cases(
             [y for _, y in points],
             label=case.label,
             color=color,
-            marker=case.marker if show_markers else None,
-            linestyle=(0, (2, 1)) if case.axis == "same" else "-",
+            marker=MARKERS[index] if show_markers else None,
+            linestyle=(
+                "-"
+                if solid_lines
+                else (
+                    (0, (2, 1))
+                    if case.axis in ("same", "inline")
+                    else "-"
+                )
+            ),
             linewidth=1.7,
             markersize=6,
         )
@@ -336,9 +377,19 @@ def main() -> int:
         default=DEFAULT_OUT,
         metavar="DIR",
     )
+    parser.add_argument(
+        "--results",
+        type=Path,
+        metavar="PATH",
+        help="render an existing results JSON instead of running benchmarks",
+    )
     args = parser.parse_args()
 
-    rows = run_benchmarks(args.benches, args.target_ms)
+    rows = (
+        load_results(args.results)
+        if args.results is not None
+        else run_benchmarks(args.benches, args.target_ms)
+    )
     values = {
         (row["lang"], row["bench"], row["variant"]): float(row["ns_per_iter"])
         for row in rows
@@ -346,9 +397,10 @@ def main() -> int:
     }
 
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "results.json").write_text(
-        json.dumps(rows, indent=2) + "\n"
-    )
+    if args.results is None:
+        (args.out / "results.json").write_text(
+            json.dumps(rows, indent=2) + "\n"
+        )
 
     for lang in SCHEMES:
         title = (
@@ -365,11 +417,21 @@ def main() -> int:
         print(f"wrote {path}")
 
     path = plot_cases(
-        "Combined (split TU): ns/iter vs number of alternatives",
+        "Combined (split/noinline): ns/iter vs number of alternatives",
         combined_cases(),
         values,
         args.benches,
         args.out / "combined-alternatives.png",
+    )
+    print(f"wrote {path}")
+
+    path = plot_cases(
+        "Combined (same/inline): ns/iter vs number of alternatives",
+        combined_inline_cases(),
+        values,
+        args.benches,
+        args.out / "combined-inline-alternatives.png",
+        solid_lines=True,
     )
     print(f"wrote {path}")
 

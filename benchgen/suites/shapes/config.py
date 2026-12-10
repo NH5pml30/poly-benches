@@ -59,16 +59,16 @@ SCHEMES = {
         ("c-vtable", ("same", "split")),
     ],
     "go": [
-        ("switch", ()),
-        ("iface", ()),
+        ("switch", ("", "noinline")),
+        ("iface", ("", "noinline")),
     ],
     "rust": [
-        ("enum", ()),
-        ("dyn", ()),
+        ("enum", ("", "noinline")),
+        ("dyn", ("", "noinline")),
     ],
     "julia": [
-        ("union", ()),
-        ("abstract", ()),
+        ("union", ("", "noinline")),
+        ("abstract", ("", "noinline")),
     ],
 }
 

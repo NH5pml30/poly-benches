@@ -6,10 +6,11 @@ from ..config import Kind
 
 
 def variant(scheme: str, arrangement: str, kinds: tuple[Kind, ...]):
+    noinline = arrangement == "noinline"
     if scheme == "union":
-        yield "", _program(kinds, abstract=False)
+        yield "", _program(kinds, abstract=False, noinline=noinline)
     elif scheme == "abstract":
-        yield "", _program(kinds, abstract=True)
+        yield "", _program(kinds, abstract=True, noinline=noinline)
     else:
         raise ValueError(f"unknown julia scheme: {scheme}")
 
@@ -22,7 +23,7 @@ def _julia_area(k: Kind) -> str:
     return k.area.format(**{f: f"s.{f}" for f in k.fields}).replace("/", "÷")
 
 
-def _program(kinds: tuple[Kind, ...], abstract: bool) -> str:
+def _program(kinds: tuple[Kind, ...], abstract: bool, noinline: bool) -> str:
     if abstract:
         header = "abstract type Shape end\n\n"
         subtype = " <: Shape"
@@ -41,8 +42,9 @@ struct {k.typ}{subtype}
         + "\nend"
         for k in kinds
     )
+    prefix = "Base.@noinline " if noinline else ""
     areas = "\n".join(
-        f"area(s::{k.typ}) = {_julia_area(k)}" for k in kinds
+        f"{prefix}area(s::{k.typ}) = {_julia_area(k)}" for k in kinds
     )
     names = "\n".join(
         f'shape_name(::{k.typ}) = "{k.tag}"' for k in kinds
