@@ -151,7 +151,11 @@ int ShapeArea<Shape.rect *s>() { return s->rect.w * s->rect.h; }
 
 Objects are created with `create_spec(Shape.rect)` etc.; the timed loop calls
 `ShapeArea<shapes[i]>()`, so every iteration pays the PPC runtime dispatch.
-`ShapeName` uses the same mechanism outside the timed loop.
+`ShapeName` uses the same mechanism outside the timed loop. The generated
+`case-const`/`union-const` variants append `const` to that generalization
+(`} const Shape;`), which closes the family and makes ppchibicc's closed-family
+catalog available (used by the LLVM backend's default `switch` dispatch; native
+`auto` still uses the runtime table).
 
 `benchmarks/ppc/CMakeLists.txt` builds with GNU C17. `.ppc` sources are passed to
 `ppchibicc` with `-xc`. The llvm-based compiler is not wired into this adapter

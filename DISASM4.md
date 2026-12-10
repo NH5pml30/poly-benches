@@ -33,8 +33,8 @@ used to generate this report snapshot:
 | Go | Go 1.27.4 |
 | Rust | rustc 1.100.0, release |
 | Julia | Julia 1.13.4, JIT |
-| PPC | ppchibicc `296005e` |
-| PPC LLVM | ppchibicc `296005e`, LLVM 23.1.6, `--backend=llvm -O2` |
+| PPC | ppchibicc `976d561` |
+| PPC LLVM | ppchibicc `976d561`, LLVM 21.1.8, `--backend=llvm -O2` |
 
 Addresses and compiler versions describe this snapshot, not necessarily the
 host reading this file. Regenerate with `./bench.py disasm shapes4` and
@@ -60,22 +60,19 @@ host reading this file. Regenerate with `./bench.py disasm shapes4` and
 | Rust | `dyn` | `shapes4_dyn::main` 0x178e0 | vtable slot `+0x20` | yes |
 | Julia | `union` | `_mapreduce` loop `L486` 0xd796 | union-tag jump table | yes |
 | Julia | `abstract` | `mapreduce_impl` loop `L416` 0xe0a0 | two `ijl_apply_generic` calls per element | yes |
-| PPC | `case-same` | `main` 0x40203b calls `total_area` 0x4022fd | `__ppc_ShapeArea_table[tag]` | yes |
-| PPC | `case-split` | `main` 0x401e0b calls `total_area` 0x4020cd | `__ppc_ShapeArea_table[tag]` | yes |
-| PPC | `union-same` | `main` 0x403917 calls `total_area` 0x403b28 | `__ppc_ShapeArea_table[tag]`, 0x20 object stride | yes |
-| PPC | `union-split` | `main` 0x4036e7 calls `total_area` 0x4038f8 | `__ppc_ShapeArea_table[tag]`, 0x20 object stride | yes |
-| PPC | `c-switch-same` | `main` 0x4018fb calls `total_area`; loop 0x401b5f | tag compare chain in `shape_area` | no |
-| PPC | `c-switch-split` | `main` 0x4018fb calls `total_area`; loop 0x401b5f | tag compare chain in `shape_area` | no |
-| PPC | `c-vtable-same` | `main` 0x401906 calls `total_area` 0x401ca4 | vtable slot `+0x8` | yes |
-| PPC | `c-vtable-split` | `main` 0x401906 calls `total_area` 0x401ca4 | vtable slot `+0x8` | yes |
-| PPC LLVM | `case-same` | `main` 0x4014f0 | `__ppc_ShapeArea_table[tag]` | yes |
-| PPC LLVM | `case-split` | `main` 0x4014f0 | `__ppc_ShapeArea_table[tag]` | yes |
-| PPC LLVM | `union-same` | `main` 0x401a90 | `__ppc_ShapeArea_table[tag]`, 0x20 object stride | yes |
-| PPC LLVM | `union-split` | `main` 0x401a90 | `__ppc_ShapeArea_table[tag]`, 0x20 object stride | yes |
-| PPC LLVM | `c-switch-same` | `main` 0x401460, inlined | tag-indexed jump table | yes |
-| PPC LLVM | `c-switch-split` | `main` 0x401420 calls `shape_area` | tag-indexed jump table in `shape_area` | yes |
-| PPC LLVM | `c-vtable-same` | `main` 0x401430 | vtable slot `+0x8` | yes |
-| PPC LLVM | `c-vtable-split` | `main` 0x401430 | vtable slot `+0x8` | yes |
+| PPC | `case-same`, `case-const-same`, `union-same`, `union-const-same` | `total_area` 0x402245 (open) / 0x401ff7 (closed) | `__ppc_ShapeArea_table[tag]` | yes |
+| PPC | `case-split`, `case-const-split`, `union-split`, `union-const-split` | `total_area` 0x402245 (open) / 0x401ff7 (closed) | `__ppc_ShapeArea_table[tag]` | yes |
+| PPC | `c-switch-same` | `total_area` 0x401a5a | tag compare chain in `shape_area` 0x401b5d | no |
+| PPC | `c-switch-split` | `total_area` 0x401a5a | tag compare chain in `shape_area` 0x401f06 | no |
+| PPC | `c-vtable-same` | `total_area` 0x401bc4 | vtable slot `+0x8` | yes |
+| PPC | `c-vtable-split` | `total_area` 0x401bc4 | vtable slot `+0x8` | yes |
+| PPC LLVM | `case-same`, `case-split`, `union-same`, `union-split` | `main` 0x401520 (same) / 0x401520 (split) | `__ppc_ShapeArea_table[tag]` | yes |
+| PPC LLVM | `case-const-same`, `union-const-same` | `main` 0x4015a5 | known-handler guard + direct switch | yes (fallback) |
+| PPC LLVM | `case-const-split`, `union-const-split` | `main` 0x401546 calls `total_area` 0x4015d0 | known-handler guard + direct calls in `total_area` | yes (fallback) |
+| PPC LLVM | `c-switch-same` | `main` 0x401495, inlined | tag-indexed jump table | yes |
+| PPC LLVM | `c-switch-split` | `main` 0x401450 calls `shape_area` 0x4014c0 | tag-indexed jump table in `shape_area` | yes |
+| PPC LLVM | `c-vtable-same` | `main` 0x401470 | vtable slot `+0x8` | yes |
+| PPC LLVM | `c-vtable-split` | `main` 0x401470 | vtable slot `+0x8` | yes |
 
 ## C
 
@@ -521,100 +518,72 @@ There is no inlined type-id chain here; the two generic dispatches are why
 
 ## PPC
 
-Native ppchibicc keeps the timed loop in `main` but does not inline
-`shape_area` across the driver/helper boundary in either arrangement. The
-`-same` and `-split` dumps differ only in symbol placement and the resulting
-relocation forms, not in dispatch. Note also that ppchibicc emits every
-ordinary call as `mov r10,<callee>; call r10`; a `call r10` by itself is not
-indirect dispatch. For `c-switch-same`/`c-switch-split` the dispatch is the
-compare chain inside `shape_area`.
-
-### `case-same`
-
-`main` calls `total_area` (0x4022fd) from the timed loop; `total_area` indexes
-the generated function-pointer table by the hidden tag.
+Native ppchibicc keeps the timed loop in `total_area`; `main` calls it through
+a register loaded with its address. The `-same` and `-split` dumps differ only
+in symbol placement and the resulting relocation forms, not in dispatch. Note
+also that ppchibicc emits every ordinary call as `mov r10,<callee>; call r10`;
+a `call r10` by itself is not indirect dispatch.
 
 ```asm
-  4023d5:	movsxd rax,DWORD PTR [rax]
-  4023d8:	movsxd rax,eax
-  4023db:	pop    rdi
-  4023dc:	imul   rax,rdi
-  4023e0:	push   rax
-  4023e1:	lea    rax,[rip+0x44a8]        # 406890 <__ppc_ShapeArea_table>
-  4023e8:	mov    rax,QWORD PTR [rax]
-  4023eb:	pop    rdi
-  4023ec:	add    rax,rdi
-  4023ef:	mov    rax,QWORD PTR [rax]
-  4023f2:	pop    rdi
-  4023f3:	mov    r10,rax
-  4023f6:	mov    rax,0x0
-  4023fd:	call   r10
+  401eb5:	lea    rax,[rip+0x389]        # 402245 <total_area>
+  401ebc:	pop    rdi
+  401ebd:	pop    rsi
+  401ebe:	mov    r10,rax
+  401ec1:	mov    rax,0x0
+  401ec8:	call   r10
 ```
 
-### `case-split`
+### `case-same`, `case-const-same`, `union-same`, `union-const-same`
 
-The same open generalization survives the split: `total_area` (0x4020cd) does
-the same `tag * 8 + table` lookup and call.
+These four share the timed loop: `total_area` indexes
+`__ppc_ShapeArea_table` by the hidden tag and calls the selected handler. The
+driver stores `struct Shape *` in every variant, so the element stride is 8
+bytes; the `union` generalization's inline storage is not used by the timed
+loop.
+
+Only symbol addresses differ:
+
+| Variants | `total_area` | Table |
+|---|---|---|
+| open (`case-same`, `union-same`) | 0x402245 | 0x406870 |
+| closed (`case-const-same`, `union-const-same`) | 0x401ff7 | 0x406810 |
 
 ```asm
-  4021a5:	movsxd rax,DWORD PTR [rax]
-  4021a8:	movsxd rax,eax
-  4021ab:	pop    rdi
-  4021ac:	imul   rax,rdi
-  4021b0:	push   rax
-  4021b1:	lea    rax,[rip+0x47d8]        # 406990 <__ppc_ShapeArea_table>
-  4021b8:	mov    rax,QWORD PTR [rax]
-  4021bb:	pop    rdi
-  4021bc:	add    rax,rdi
-  4021bf:	mov    rax,QWORD PTR [rax]
-  4021c2:	pop    rdi
-  4021c3:	mov    r10,rax
-  4021c6:	mov    rax,0x0
-  4021cd:	call   r10
+  4022e4:	lea    rax,[rbp-0x10]
+  4022e8:	mov    rax,QWORD PTR [rax]
+  4022eb:	push   rax
+  4022ec:	mov    rax,0x8
+  4022f3:	push   rax
+  4022f4:	lea    rax,[rbp-0x10]
+  4022f8:	mov    rax,QWORD PTR [rax]
+  4022fb:	add    rax,0x0
+  4022ff:	movsxd rax,DWORD PTR [rax]
+  402302:	movsxd rax,eax
+  402305:	pop    rdi
+  402306:	imul   rax,rdi
+  40230a:	push   rax
+  40230b:	lea    rax,[rip+0x455e]        # 406870 <__ppc_ShapeArea_table>
+  402312:	mov    rax,QWORD PTR [rax]
+  402315:	pop    rdi
+  402316:	add    rax,rdi
+  402319:	mov    rax,QWORD PTR [rax]
+  40231c:	pop    rdi
+  40231d:	mov    r10,rax
+  402320:	mov    rax,0x0
+  402327:	call   r10
 ```
 
-### `union-same`
+### `case-split`, `case-const-split`, `union-split`, `union-const-split`
 
-`union` stores 32-byte inline objects and uses a `0x20` stride, but the dispatch
-is the same table indexed by the hidden tag.
+These four use the identical loop instruction sequence; the split changes only
+the table base:
 
-```asm
-  403bfd:	movsxd rax,DWORD PTR [rax]
-  403c00:	movsxd rax,eax
-  403c03:	pop    rdi
-  403c04:	imul   rax,rdi
-  403c08:	push   rax
-  403c09:	lea    rax,[rip+0x3a40]        # 407650 <__ppc_ShapeArea_table>
-  403c10:	mov    rax,QWORD PTR [rax]
-  403c13:	pop    rdi
-  403c14:	add    rax,rdi
-  403c17:	mov    rax,QWORD PTR [rax]
-  403c1a:	pop    rdi
-  403c1b:	mov    r10,rax
-  403c1e:	mov    rax,0x0
-  403c25:	call   r10
-```
+| Variants | `total_area` | Table |
+|---|---|---|
+| open (`case-split`, `union-split`) | 0x402245 | 0x406970 |
+| closed (`case-const-split`, `union-const-split`) | 0x401ff7 | 0x4068b0 |
 
-### `union-split`
-
-Identical table path, again with a `0x20` object stride.
-
-```asm
-  4039cd:	movsxd rax,DWORD PTR [rax]
-  4039d0:	movsxd rax,eax
-  4039d3:	pop    rdi
-  4039d4:	imul   rax,rdi
-  4039d8:	push   rax
-  4039d9:	lea    rax,[rip+0x4d70]        # 408750 <__ppc_ShapeArea_table>
-  4039e0:	mov    rax,QWORD PTR [rax]
-  4039e3:	pop    rdi
-  4039e4:	add    rax,rdi
-  4039e7:	mov    rax,QWORD PTR [rax]
-  4039ea:	pop    rdi
-  4039eb:	mov    r10,rax
-  4039ee:	mov    rax,0x0
-  4039f5:	call   r10
-```
+No separate instruction dump is repeated here.
 
 ### `c-switch-same`
 
@@ -622,78 +591,68 @@ The timed loop in `total_area` calls `shape_area`, which contains the compare
 chain.
 
 ```asm
-  401b5f:	lea    rax,[rbp-0x34]
-  401b63:	movsxd rax,DWORD PTR [rax]
-  401b66:	push   rax
-  401b67:	lea    rax,[rbp-0x14]
-  401b6b:	movsxd rax,DWORD PTR [rax]
-  401b6e:	pop    rdi
-  401b6f:	cmp    eax,edi
-  401b71:	setl   al
-  401b74:	movzx  rax,al
-  401b78:	cmp    eax,0x0
-  401b7b:	je     401c1f <total_area+0x113>
-...
-  401bbe:	lea    rax,[rip+0x68]        # 401c2d <shape_area>
-  401bc5:	pop    rdi
-  401bc6:	mov    r10,rax
-  401bc9:	mov    rax,0x0
-  401bd0:	call   r10
+  401ae9:	pop    rdi
+  401aea:	add    rax,rdi
+  401aed:	push   rax
+  401aee:	lea    rax,[rip+0x68]        # 401b5d <shape_area>
+  401af5:	pop    rdi
+  401af6:	mov    r10,rax
+  401af9:	mov    rax,0x0
+  401b00:	call   r10
 ```
 
 ```asm
-  401c48:	movsxd rax,DWORD PTR [rax]
-  401c4b:	cmp    eax,0x3
-  401c4e:	je     401d20 <shape_area+0xf3>
-  401c54:	cmp    eax,0x2
-  401c57:	je     401ce1 <shape_area+0xb4>
-  401c5d:	cmp    eax,0x1
-  401c60:	je     401ca2 <shape_area+0x75>
-  401c62:	cmp    eax,0x0
-  401c65:	je     401c6c <shape_area+0x3f>
+  401b78:	movsxd rax,DWORD PTR [rax]
+  401b7b:	cmp    eax,0x3
+  401b7e:	je     401c50 <shape_area+0xf3>
+  401b84:	cmp    eax,0x2
+  401b87:	je     401c11 <shape_area+0xb4>
+  401b8d:	cmp    eax,0x1
+  401b90:	je     401bd2 <shape_area+0x75>
+  401b92:	cmp    eax,0x0
+  401b95:	je     401b9c <shape_area+0x3f>
 ```
 
 ### `c-switch-split`
 
 The timed loop and compare chain are unchanged; only `shape_area`'s address
-changed (0x402009 instead of 0x401c2d).
+changed (0x401f06 instead of 0x401b5d).
 
 ```asm
-  401bbe:	mov    rax,0x402009
-  401bc5:	pop    rdi
-  401bc6:	mov    r10,rax
-  401bc9:	mov    rax,0x0
-  401bd0:	call   r10
+  401aee:	mov    rax,0x401f06
+  401af5:	pop    rdi
+  401af6:	mov    r10,rax
+  401af9:	mov    rax,0x0
+  401b00:	call   r10
 ```
 
 ```asm
-  402024:	movsxd rax,DWORD PTR [rax]
-  402027:	cmp    eax,0x3
-  40202a:	je     4020fc <shape_area+0xf3>
-  402030:	cmp    eax,0x2
-  402033:	je     4020bd <shape_area+0xb4>
-  402039:	cmp    eax,0x1
-  40203c:	je     40207e <shape_area+0x75>
-  40203e:	cmp    eax,0x0
-  402041:	je     402048 <shape_area+0x3f>
+  401f21:	movsxd rax,DWORD PTR [rax]
+  401f24:	cmp    eax,0x3
+  401f27:	je     401ff9 <shape_area+0xf3>
+  401f2d:	cmp    eax,0x2
+  401f30:	je     401fba <shape_area+0xb4>
+  401f36:	cmp    eax,0x1
+  401f39:	je     401f7b <shape_area+0x75>
+  401f3b:	cmp    eax,0x0
+  401f3e:	je     401f45 <shape_area+0x3f>
 ```
 
 ### `c-vtable-same`
 
-`total_area` (0x401ca4) does the vtable load at `+0x8` and calls through the
+`total_area` (0x401bc4) does the vtable load at `+0x8` and calls through the
 loaded pointer; the split does not change that sequence.
 
 ```asm
-  401d79:	add    rax,rdi
-  401d7c:	mov    rax,QWORD PTR [rax]
-  401d7f:	add    rax,0x0
-  401d83:	mov    rax,QWORD PTR [rax]
-  401d86:	add    rax,0x8
-  401d8a:	mov    rax,QWORD PTR [rax]
-  401d8d:	pop    rdi
-  401d8e:	mov    r10,rax
-  401d91:	mov    rax,0x0
-  401d98:	call   r10
+  401c7e:	mov    rax,QWORD PTR [rax]
+  401c81:	add    rax,0x0
+  401c85:	mov    rax,QWORD PTR [rax]
+  401c88:	add    rax,0x8
+  401c8c:	mov    rax,QWORD PTR [rax]
+  401c8f:	pop    rdi
+  401c90:	mov    r10,rax
+  401c93:	mov    rax,0x0
+  401c9a:	call   r10
 ```
 
 ### `c-vtable-split`
@@ -702,87 +661,105 @@ The identical slot sequence appears in `total_area`; only the helper symbol
 order differs.
 
 ```asm
-  401d79:	add    rax,rdi
-  401d7c:	mov    rax,QWORD PTR [rax]
-  401d7f:	add    rax,0x0
-  401d83:	mov    rax,QWORD PTR [rax]
-  401d86:	add    rax,0x8
-  401d8a:	mov    rax,QWORD PTR [rax]
-  401d8d:	pop    rdi
-  401d8e:	mov    r10,rax
-  401d91:	mov    rax,0x0
-  401d98:	call   r10
+  401c7e:	mov    rax,QWORD PTR [rax]
+  401c81:	add    rax,0x0
+  401c85:	mov    rax,QWORD PTR [rax]
+  401c88:	add    rax,0x8
+  401c8c:	mov    rax,QWORD PTR [rax]
+  401c8f:	pop    rdi
+  401c90:	mov    r10,rax
+  401c93:	mov    rax,0x0
+  401c9a:	call   r10
 ```
 
 ## PPC LLVM
 
-These dumps use ppchibicc's LLVM 23.1.6 backend at `-O2`, so the timed loops are
-inlined into `main`. Split helpers are compiled as separate objects and remain
-cross-TU calls because the build does not use LTO.
+These dumps use ppchibicc's LLVM backend at `-O2`, so the timed loops are
+inlined into `main`. Open generalizations keep the runtime-table call; closed
+`-const` families use a known-handler guard and direct switch. Split helpers
+are compiled as separate objects and remain cross-TU calls because the build
+does not use LTO.
 
-### `case-same`
+### `case-same`, `case-split`, `union-same`, `union-split`
 
 The generated table is indexed by the hidden tag and the handler is called
-indirectly.
+indirectly:
 
 ```asm
-  4014f0:	mov    rdi,QWORD PTR [r15]
-  4014f3:	mov    rax,QWORD PTR [r13+0x0]
-  4014f7:	movsxd rcx,DWORD PTR [rdi]
-  4014fa:	call   QWORD PTR [rax+rcx*8]
-  4014fd:	cdqe
-  4014ff:	add    rbp,rax
-  401502:	add    r15,0x8
-  401506:	dec    r12
-  401509:	jne    4014f0 <main+0x330>
+  401520:	mov    rdi,QWORD PTR [r13+0x0]
+  401524:	mov    rax,QWORD PTR [rbp+0x0]
+  401528:	movsxd rcx,DWORD PTR [rdi]
+  40152b:	call   QWORD PTR [rax+rcx*8]
+  40152e:	cdqe
+  401530:	add    r15,rax
+  401533:	add    r13,0x8
+  401537:	dec    r14
+  40153a:	jne    401520 <main+0x360>
 ```
 
-### `case-split`
+All four variants use this loop; only the table base differs (`0x4041d8` for
+`-same`, `0x4042b0` for `-split`). The driver stores pointers (`add r13,0x8`),
+including the `union` variants.
 
-The same table lookup and call appear in the timed loop.
+### `case-const-same`, `union-const-same`
+
+The closed family enables the known-handler path. The loop compares the active
+handler with the compiler catalog, then uses a relative jump table whose
+targets are inlined area bodies; `call rsi` is the fallback.
 
 ```asm
-  4014f0:	mov    rdi,QWORD PTR [r15]
-  4014f3:	mov    rax,QWORD PTR [r13+0x0]
-  4014f7:	movsxd rcx,DWORD PTR [rdi]
-  4014fa:	call   QWORD PTR [rax+rcx*8]
-  4014fd:	cdqe
-  4014ff:	add    rbp,rax
-  401502:	add    r15,0x8
-  401506:	dec    r12
-  401509:	jne    4014f0 <main+0x330>
+  4015a5:	mov    rdi,QWORD PTR [r14]
+  4015a8:	movsxd rdx,DWORD PTR [rdi]
+  4015ab:	mov    rsi,QWORD PTR [rcx+rdx*8]
+  4015af:	cmp    rsi,QWORD PTR [r12+rdx*8]
+  4015b3:	jne    401590 <main+0x3d0>
+  4015b5:	cmp    edx,0x4
+  4015b8:	ja     401596 <main+0x3d6>
+  4015ba:	mov    eax,edx
+  4015bc:	lea    rdx,[rip+0xa55]        # 402018 <_IO_stdin_used+0x18>
+  4015c3:	movsxd rax,DWORD PTR [rdx+rax*4]
+  4015c7:	add    rax,rdx
+  4015ca:	jmp    rax
+  4015cc:	xor    eax,eax
+  4015ce:	jmp    401596 <main+0x3d6>
+  4015d0:	mov    eax,DWORD PTR [rdi+0x4]
+  4015d3:	imul   eax,eax
+  4015d6:	jmp    401596 <main+0x3d6>
 ```
 
-### `union-same`
+### `case-const-split`, `union-const-split`
 
-`union` uses the same table with a `0x20` object stride.
+`main` calls `total_area` once per iteration:
 
 ```asm
-  401a90:	mov    rax,QWORD PTR [rbp+0x0]
-  401a94:	movsxd rcx,DWORD PTR [r15]
-  401a97:	mov    rdi,r15
-  401a9a:	call   QWORD PTR [rax+rcx*8]
-  401a9d:	cdqe
-  401a9f:	add    rbx,rax
-  401aa2:	add    r15,0x20
-  401aa6:	dec    r12
-  401aa9:	jne    401a90 <main+0x8d0>
+  401540:	mov    rdi,rbx
+  401543:	mov    esi,r14d
+  401546:	call   4015d0 <total_area>
+  40154b:	add    r12,rax
+  40154e:	dec    r15
+  401551:	jne    401540 <main+0x380>
 ```
 
-### `union-split`
-
-Identical dispatch; only the table base address moves.
+`total_area` keeps the catalog guard and jump table, but the targets are the
+out-of-line specialization handlers:
 
 ```asm
-  401a90:	mov    rax,QWORD PTR [rbp+0x0]
-  401a94:	movsxd rcx,DWORD PTR [r15]
-  401a97:	mov    rdi,r15
-  401a9a:	call   QWORD PTR [rax+rcx*8]
-  401a9d:	cdqe
-  401a9f:	add    rbx,rax
-  401aa2:	add    r15,0x20
-  401aa6:	dec    r12
-  401aa9:	jne    401a90 <main+0x8d0>
+  401611:	mov    rdi,QWORD PTR [rbx]
+  401614:	movsxd rcx,DWORD PTR [rdi]
+  401617:	mov    rdx,QWORD PTR [r12]
+  40161b:	mov    rdx,QWORD PTR [rdx+rcx*8]
+  40161f:	cmp    rdx,QWORD PTR [r13+rcx*8+0x0]
+  401624:	jne    401600 <total_area+0x30>
+  401626:	cmp    ecx,0x4
+  401629:	ja     401602 <total_area+0x32>
+  40162b:	mov    eax,ecx
+  40162d:	movsxd rax,DWORD PTR [rbp+rax*4+0x0]
+  401632:	add    rax,rbp
+  401635:	jmp    rax
+  401637:	call   401ad0 <__ppc_ShapeArea_g>
+  40163c:	jmp    401602 <total_area+0x32>
+  40163e:	call   401a40 <__ppc_ShapeArea_Shape_square>
+  401643:	jmp    401602 <total_area+0x32>
 ```
 
 ### `c-switch-same`
@@ -791,48 +768,47 @@ LLVM inlines `shape_area` into `main` and emits a relative jump table, unlike
 native ppchibicc.
 
 ```asm
-  401460:	mov    r10d,DWORD PTR [rdi+0x8]
-  401464:	imul   r10d,DWORD PTR [rdi+0x4]
-  401469:	mov    r9d,r10d
-  40146c:	shr    r9d,0x1f
-  401470:	add    r9d,r10d
-  401473:	sar    r9d,1
-  401476:	movsxd r9,r9d
-  401479:	add    rsi,r9
-  40147c:	add    rdi,0xc
-  401480:	dec    r8
-  401483:	je     401442 <main+0x2c2>
-  401485:	mov    r9d,DWORD PTR [rdi]
-  401488:	cmp    r9,0x3
-  40148c:	ja     4014c8 <main+0x348>
-  40148e:	movsxd r9,DWORD PTR [rcx+r9*4]
-  401492:	add    r9,rcx
-  401495:	jmp    r9
+  401495:	mov    r10d,DWORD PTR [r8]
+  401498:	cmp    r10,0x3
+  40149c:	ja     4014d8 <main+0x358>
+  40149e:	movsxd r10,DWORD PTR [rdx+r10*4]
+  4014a2:	add    r10,rdx
+  4014a5:	jmp    r10
+  4014a8:	mov    r10d,DWORD PTR [r8+0x8]
+  4014ac:	imul   r10d,DWORD PTR [r8+0x4]
+  4014b1:	jmp    401486 <main+0x306>
+  4014c0:	mov    r10d,DWORD PTR [r8+0x4]
+  4014c4:	imul   r10d,r10d
+  4014c8:	jmp    401486 <main+0x306>
+  4014ca:	mov    r10d,DWORD PTR [r8+0x4]
+  4014ce:	imul   r10d,r10d
+  4014d2:	lea    r10d,[r10+r10*2]
+  4014d6:	jmp    401486 <main+0x306>
 ```
 
 ### `c-switch-split`
 
-The timed loop calls the out-of-line `shape_area` at 0x401490; that function
+The timed loop calls the out-of-line `shape_area` at 0x4014c0; that function
 still uses the relative jump table.
 
 ```asm
-  401420:	mov    rdi,r15
-  401423:	call   401490 <shape_area>
-  401428:	cdqe
-  40142a:	add    r13,rax
-  40142d:	add    r15,0xc
-  401431:	dec    r12
-  401434:	jne    401420 <main+0x2a0>
+  401450:	mov    rdi,r14
+  401453:	call   4014c0 <shape_area>
+  401458:	cdqe
+  40145a:	add    r13,rax
+  40145d:	add    r14,0xc
+  401461:	dec    r15
+  401464:	jne    401450 <main+0x2d0>
 ```
 
 ```asm
-  401490:	mov    eax,DWORD PTR [rdi]
-  401492:	cmp    rax,0x3
-  401496:	ja     4014d2 <shape_area+0x42>
-  401498:	lea    rcx,[rip+0xb65]        # 402004 <_IO_stdin_used+0x4>
-  40149f:	movsxd rax,DWORD PTR [rcx+rax*4]
-  4014a3:	add    rax,rcx
-  4014a6:	jmp    rax
+  4014c0:	mov    eax,DWORD PTR [rdi]
+  4014c2:	cmp    rax,0x3
+  4014c6:	ja     401502 <shape_area+0x42>
+  4014c8:	lea    rcx,[rip+0xb35]        # 402004 <_IO_stdin_used+0x4>
+  4014cf:	movsxd rax,DWORD PTR [rcx+rax*4]
+  4014d3:	add    rax,rcx
+  4014d6:	jmp    rax
 ```
 
 ### `c-vtable-same`
@@ -840,14 +816,14 @@ still uses the relative jump table.
 The vtable slot call remains, inlined into `main`.
 
 ```asm
-  401430:	mov    rdi,QWORD PTR [r13+0x0]
-  401434:	mov    rax,QWORD PTR [rdi]
-  401437:	call   QWORD PTR [rax+0x8]
-  40143a:	cdqe
-  40143c:	add    rbx,rax
-  40143f:	add    r13,0x8
-  401443:	dec    r12
-  401446:	jne    401430 <main+0x290>
+  401470:	mov    rdi,QWORD PTR [r14]
+  401473:	mov    rax,QWORD PTR [rdi]
+  401476:	call   QWORD PTR [rax+0x8]
+  401479:	cdqe
+  40147b:	add    r13,rax
+  40147e:	add    r14,0x8
+  401482:	dec    r15
+  401485:	jne    401470 <main+0x2d0>
 ```
 
 ### `c-vtable-split`
@@ -855,14 +831,14 @@ The vtable slot call remains, inlined into `main`.
 The same slot call, with the concrete `area` methods in the split TU.
 
 ```asm
-  401430:	mov    rdi,QWORD PTR [r13+0x0]
-  401434:	mov    rax,QWORD PTR [rdi]
-  401437:	call   QWORD PTR [rax+0x8]
-  40143a:	cdqe
-  40143c:	add    rbx,rax
-  40143f:	add    r13,0x8
-  401443:	dec    r12
-  401446:	jne    401430 <main+0x290>
+  401470:	mov    rdi,QWORD PTR [r14]
+  401473:	mov    rax,QWORD PTR [rdi]
+  401476:	call   QWORD PTR [rax+0x8]
+  401479:	cdqe
+  40147b:	add    r13,rax
+  40147e:	add    r14,0x8
+  401482:	dec    r15
+  401485:	jne    401470 <main+0x2d0>
 ```
 
 ## Interpretation
@@ -887,11 +863,13 @@ The same slot call, with the concrete `area` methods in the split TU.
   fixed representations. Julia's `abstract` at four subtypes exceeds its
   union-splitting limit and falls back to two `jl_apply_generic` calls per
   element, which is why it is much slower than `union`.
-- PPC `case-same`/`case-split` and `union-same`/`union-split` are explicit open
-  generalizations: both arrangements use the same
-  `__ppc_ShapeArea_table[tag]` function-pointer-table path, so the split has no
-  dispatch consequence. The `union-same`/`union-split` form adds a 0x20-byte
-  object stride.
+- PPC `case`/`union` (open and `-const`) both use the
+  `__ppc_ShapeArea_table[tag]` function-pointer-table path natively, so the
+  split changes only the table base. Under PPC LLVM, open variants keep the
+  runtime table; the `-const` variants add a known-handler guard and direct
+  switch, and the split turns the switch targets into cross-TU calls. The
+  driver stores pointers in both schemes, so there is no inline-object stride
+  in the timed loop.
 - Native ppchibicc does not inline the `c-switch-same`/`c-switch-split` or
   `c-vtable-same`/`c-vtable-split` helpers across the boundary; both
   arrangements call `shape_area` or load the vtable slot. PPC LLVM is the

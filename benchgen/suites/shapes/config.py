@@ -52,7 +52,9 @@ SCHEMES = {
     ],
     "ppc": [
         ("case", ("same", "split")),
+        ("case-const", ("same", "split")),
         ("union", ("same", "split")),
+        ("union-const", ("same", "split")),
         ("c-switch", ("same", "split")),
         ("c-vtable", ("same", "split")),
     ],

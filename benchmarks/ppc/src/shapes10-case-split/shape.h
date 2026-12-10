@@ -19,5 +19,25 @@ typedef struct Shape {} case {
 
 int ShapeArea<struct Shape *s>();
 const char *ShapeName<struct Shape *s>();
+int ShapeArea<Shape.rect *s>();
+const char *ShapeName<Shape.rect *s>();
+int ShapeArea<Shape.circle *s>();
+const char *ShapeName<Shape.circle *s>();
+int ShapeArea<Shape.trian *s>();
+const char *ShapeName<Shape.trian *s>();
+int ShapeArea<Shape.square *s>();
+const char *ShapeName<Shape.square *s>();
+int ShapeArea<Shape.pentagon *s>();
+const char *ShapeName<Shape.pentagon *s>();
+int ShapeArea<Shape.hexagon *s>();
+const char *ShapeName<Shape.hexagon *s>();
+int ShapeArea<Shape.ellipse *s>();
+const char *ShapeName<Shape.ellipse *s>();
+int ShapeArea<Shape.trapezoid *s>();
+const char *ShapeName<Shape.trapezoid *s>();
+int ShapeArea<Shape.rhombus *s>();
+const char *ShapeName<Shape.rhombus *s>();
+int ShapeArea<Shape.kite *s>();
+const char *ShapeName<Shape.kite *s>();
 
 #endif

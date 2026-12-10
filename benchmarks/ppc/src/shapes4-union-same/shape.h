@@ -13,5 +13,13 @@ typedef struct Shape {} union sizeof(sizeof(Rect)) {
 
 int ShapeArea<struct Shape *s>();
 const char *ShapeName<struct Shape *s>();
+int ShapeArea<Shape.rect *s>();
+const char *ShapeName<Shape.rect *s>();
+int ShapeArea<Shape.circle *s>();
+const char *ShapeName<Shape.circle *s>();
+int ShapeArea<Shape.trian *s>();
+const char *ShapeName<Shape.trian *s>();
+int ShapeArea<Shape.square *s>();
+const char *ShapeName<Shape.square *s>();
 
 #endif

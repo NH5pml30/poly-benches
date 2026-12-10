@@ -6,11 +6,16 @@ from ..config import Kind
 from . import c
 
 
+_CLOSED_SUFFIX = "-const"
+
+
 def variant(scheme: str, arrangement: str, kinds: tuple[Kind, ...]):
-    if scheme == "case":
-        yield from _generalized("case", arrangement, kinds)
-    elif scheme == "union":
-        yield from _generalized("union", arrangement, kinds)
+    closed = scheme.endswith(_CLOSED_SUFFIX)
+    form = scheme[: -len(_CLOSED_SUFFIX)] if closed else scheme
+    if form == "case":
+        yield from _generalized("case", arrangement, kinds, closed)
+    elif form == "union":
+        yield from _generalized("union", arrangement, kinds, closed)
     elif scheme == "c-switch":
         yield from c.switch_variant(arrangement, kinds, ext=".ppc")
     elif scheme == "c-vtable":
@@ -44,10 +49,16 @@ def _shapes_header(kinds: tuple[Kind, ...]) -> str:
 """
 
 
-def _generalization(kinds: tuple[Kind, ...], form: str) -> str:
+def _generalization(kinds: tuple[Kind, ...], form: str, closed: bool) -> str:
     members = "\n".join(
         f"    struct {k.typ} {k.member};" for k in kinds
     )
+    declarations = "\n".join(
+        f"int ShapeArea<Shape.{k.member} *s>();\n"
+        f"const char *ShapeName<Shape.{k.member} *s>();"
+        for k in kinds
+    )
+    qualifier = "const " if closed else ""
     if form == "case":
         return f"""\
 {_comment()}#ifndef POLYBENCH_SHAPE_H
@@ -57,10 +68,11 @@ def _generalization(kinds: tuple[Kind, ...], form: str) -> str:
 
 typedef struct Shape {{}} case {{
 {members}
-}} Shape;
+}} {qualifier}Shape;
 
 int ShapeArea<struct Shape *s>();
 const char *ShapeName<struct Shape *s>();
+{declarations}
 
 #endif
 """
@@ -72,10 +84,11 @@ const char *ShapeName<struct Shape *s>();
 
 typedef struct Shape {{}} union sizeof(sizeof({kinds[0].typ})) {{
 {members}
-}} Shape;
+}} {qualifier}Shape;
 
 int ShapeArea<struct Shape *s>();
 const char *ShapeName<struct Shape *s>();
+{declarations}
 
 #endif
 """
@@ -182,9 +195,11 @@ int main(int argc, char **argv) {{
 """
 
 
-def _generalized(form: str, arrangement: str, kinds: tuple[Kind, ...]):
+def _generalized(
+    form: str, arrangement: str, kinds: tuple[Kind, ...], closed: bool
+):
     yield "shapes.h", _shapes_header(kinds)
-    yield "shape.h", _generalization(kinds, form)
+    yield "shape.h", _generalization(kinds, form, closed)
     if arrangement == "same":
         yield "shape-area.inc", _handlers(kinds)
         yield "main.ppc", _main(kinds, '#include "shape-area.inc"\n')

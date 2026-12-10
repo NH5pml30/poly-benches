@@ -36,8 +36,10 @@ library sum type.
 | Go | `iface`: interface method | — | `[]Shape` interface |
 | Julia | `union`: `Vector{Union{...}}` + methods | — | inline union vector |
 | Julia | `abstract`: abstract type + dispatch | — | `Vector{Shape}` |
-| PPC | `union`: `struct union` generalization + handlers | `same`, `split` | inline `Shape shapes[N]` |
-| PPC | `case`: `struct case` generalization + handlers | `same`, `split` | `Shape *shapes[N]` |
+| PPC | `union`: open `struct union` generalization + handlers | `same`, `split` | inline `Shape shapes[N]` |
+| PPC | `union-const`: closed `struct union ... const` + handlers | `same`, `split` | inline `Shape shapes[N]` |
+| PPC | `case`: open `struct case` generalization + handlers | `same`, `split` | `Shape *shapes[N]` |
+| PPC | `case-const`: closed `struct case ... const` + handlers | `same`, `split` | `Shape *shapes[N]` |
 | PPC | `c-switch`: plain C `enum` + `union` + `switch` | `same`, `split` | inline array |
 | PPC | `c-vtable`: plain C function-pointer table | `same`, `split` | pointer array |
 
@@ -77,10 +79,14 @@ specialized), and it made the crate-split call GOT-indirect rather than a plain
 cross-unit call. That measures an inlining switch, not the same axis as C/C++
 or PPC, so Rust keeps the plain `enum`/`dyn` variants.
 
-PPC `case`/`union` currently use open (non-`const`) generalizations. For open
-types ppchibicc disables its local closed-family catalog, so `-same` and
-`-split` emit the same runtime-table dispatch; the difference appears only if a
-closed generalization variant is added. `c-switch`/`c-vtable` are plain C:
+PPC `case`/`union` come in open and closed forms. The open forms omit `const`;
+ppchibicc disables its local closed-family catalog for them, so `-same` and
+`-split` emit the same runtime-table dispatch. The `case-const`/`union-const`
+forms close the generalization with a trailing `const`, making ppchibicc's
+closed-family catalog available. Native `auto` dispatch is still `runtime`, so
+the native `-same`/`-split` pair keeps the same table path; under `ppc_llvm`
+(LLVM `auto` is `switch`) the split changes inlining and dispatch lowering.
+`c-switch`/`c-vtable` are plain C:
 native ppchibicc has no optimizer; the LLVM backend inlines within a benchmark
 translation unit at `-O2`. Split helpers remain separate objects and are called
 across the TU boundary because the build does not use LTO.
@@ -113,8 +119,9 @@ dispatch body was inlined or arrived as a cross-unit call.
 ## Naming and runner model
 
 Variants are named after the scheme (`switch`, `vtable`, `variant`, `virtual`,
-`enum`, `dyn`, `iface`, `union`, `abstract`, `case`, `c-switch`, `c-vtable`)
-plus the translation-unit suffix where the axis exists:
+`enum`, `dyn`, `iface`, `union`, `union-const`, `abstract`, `case`,
+`case-const`, `c-switch`, `c-vtable`) plus the translation-unit suffix where the
+axis exists:
 
 ```text
 benchmarks/c/src/shapes3-switch-same/main.c
@@ -135,8 +142,12 @@ benchmarks/julia/src/shapes3-union.jl
 benchmarks/julia/src/shapes3-abstract.jl
 benchmarks/ppc/src/shapes3-union-split/{main.ppc,shape-area.ppc,shape.h}
 benchmarks/ppc/src/shapes3-union-same/{main.ppc,shape-area.inc,shape.h}
+benchmarks/ppc/src/shapes3-union-const-split/{main.ppc,shape-area.ppc,shape.h}
+benchmarks/ppc/src/shapes3-union-const-same/{main.ppc,shape-area.inc,shape.h}
 benchmarks/ppc/src/shapes3-case-split/{main.ppc,shape-area.ppc,shape.h}
 benchmarks/ppc/src/shapes3-case-same/{main.ppc,shape-area.inc,shape.h}
+benchmarks/ppc/src/shapes3-case-const-split/{main.ppc,shape-area.ppc,shape.h}
+benchmarks/ppc/src/shapes3-case-const-same/{main.ppc,shape-area.inc,shape.h}
 benchmarks/ppc/src/shapes3-c-switch-same/main.ppc
 benchmarks/ppc/src/shapes3-c-switch-split/{main.ppc,shape-area.ppc,shape-area.h}
 benchmarks/ppc/src/shapes3-c-vtable-same/main.ppc
