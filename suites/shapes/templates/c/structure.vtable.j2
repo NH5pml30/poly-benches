@@ -1,0 +1,15 @@
+struct Shape;
+
+struct ShapeVTable {
+    const char *(*name)(const struct Shape *s);
+    int (*area)(const struct Shape *s);
+};
+
+struct Shape {
+    const struct ShapeVTable *vt;
+    union {
+{% for k in kinds %}
+        {{ k.typ }} {{ k.member }};
+{% endfor %}
+    } u;
+};

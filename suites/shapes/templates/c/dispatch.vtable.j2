@@ -1,0 +1,20 @@
+{% set linkage = 'static ' if axes.arrangement == 'same' else '' %}
+{% for k in kinds %}
+static const char *{{ k.tag }}_name(const struct Shape *s) {
+    (void)s;
+    return "{{ k.tag }}";
+}
+
+{% endfor %}
+{% for k in kinds %}
+static int {{ k.tag }}_area(const struct Shape *s) {
+    return {{ area(k, 's->u.' ~ k.member ~ '.') }};
+}
+
+{% endfor %}
+{% for k in kinds %}
+{{ linkage }}const struct ShapeVTable {{ k.tag | upper }}_VT = { {{ k.tag }}_name, {{ k.tag }}_area };
+{% if not loop.last %}
+
+{% endif %}
+{% endfor %}

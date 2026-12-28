@@ -1,0 +1,8 @@
+{% set linkage = 'static ' if axes.arrangement == 'same' else '' %}
+{{ linkage }}const char *shape_name(const Shape &s) {
+    return std::visit([](const auto &shape) { return shape.name(); }, s);
+}
+
+{{ linkage }}int shape_area(const Shape &s) {
+    return std::visit([](const auto &shape) { return shape.area(); }, s);
+}

@@ -138,7 +138,7 @@ def rust_disasm(binary: Path, crate: str, full: bool = False) -> str:
         raise RuntimeError(f"benchmark binary not found: {binary}")
 
     if full:
-        return _disassemble(binary, demangle=True, full=True)
+        return _disassemble(binary, demangle=True)
 
     output = _run(["nm", "-C", "--defined-only", str(binary)])
     selected: set[str] = set()

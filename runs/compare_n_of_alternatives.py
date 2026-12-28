@@ -2,8 +2,8 @@
 """Plot ns/iter against the number of alternatives across implementations.
 
 One image is written per language, containing all of that language's variants.
-C, C++, and PPC/LLVM show ``-same`` and ``-split``; Go, Rust, and Julia show
-their ``inline`` and ``-noinline`` variants.
+C, C++, and PPC/LLVM show the ``same`` and ``split`` arrangements; Go, Rust,
+and Julia show ``inline`` and ``noinline``.
 
 Two combined images are written. One overlays the split/noinline variants:
 C ``switch``, C++ ``variant``/``virtual``, the non-const PPC/LLVM cases
@@ -13,8 +13,8 @@ other overlays the same/inline variants of the same schemes.
 Pass ``--results PATH`` to render an existing results JSON without running or
 rebuilding the benchmarks.
 
-Per-language graphs color each scheme, draw inlinable lines (``-same`` or
-``inline``) dashed and opaque lines (``-split`` or ``-noinline``) solid, and
+Per-language graphs color each scheme, draw inlinable lines (``same`` or
+``inline``) dashed and opaque lines (``split`` or ``noinline``) solid, and
 give each case a distinct marker shape. Markers are
 shown only when a graph has more than three series. Any graph whose maximum
 ns/iter exceeds 100 uses a logarithmic y-axis, labeled as such with plain tick
@@ -36,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -45,12 +46,13 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 
-ROOT = Path(__file__).resolve().parents[1]
-BENCH = ROOT / "bench.py"
-DEFAULT_OUT = ROOT / "artifacts" / "graphs" / Path(__file__).stem
-DEFAULT_BENCHES = [f"shapes{n}" for n in range(2, 11)]
+if __package__:
+    from ._catalog import BENCH, ROOT, Implementation, load_results, load_shapes
+else:
+    from _catalog import BENCH, ROOT, Implementation, load_results, load_shapes
 
-LANGS = ["c", "cpp", "go", "julia", "ppc_llvm", "rust"]
+DEFAULT_OUT = ROOT / "artifacts" / "graphs" / Path(__file__).stem
+
 LANG_TITLES = {
     "c": "C",
     "cpp": "C++",
@@ -59,29 +61,6 @@ LANG_TITLES = {
     "go": "Go",
     "julia": "Julia",
 }
-
-# Display name and source variant stem, grouped for a readable legend.
-SCHEMES = {
-    "c": (("C", "switch"), ("C", "vtable")),
-    "cpp": (
-        ("C++", "switch"),
-        ("C++", "variant"),
-        ("C++", "virtual"),
-    ),
-    "ppc_llvm": (
-        ("PPC/LLVM", "case"),
-        ("PPC/LLVM", "case-const"),
-        ("PPC/LLVM", "union"),
-        ("PPC/LLVM", "union-const"),
-    ),
-    "rust": (("Rust", "enum"), ("Rust", "dyn")),
-    "go": (("Go", "switch"), ("Go", "iface")),
-    "julia": (("Julia", "union"), ("Julia", "abstract")),
-}
-TU_LANGS = {"c", "cpp", "ppc_llvm"}
-NOINLINE_LANGS = {"go", "rust", "julia"}
-AXES = ("same", "split")
-NOINLINE_AXES = ("inline", "noinline")
 
 # One color per language; markers distinguish the individual cases.
 LANG_COLORS = {
@@ -107,128 +86,65 @@ def find_compiler(name: str) -> str:
     return compiler
 
 
-C_COMPILER = find_compiler("clang")
-CPP_COMPILER = find_compiler("clang++")
-_COMPILER_PATHS = {"c": C_COMPILER, "cpp": CPP_COMPILER}
+CLANG_TOOLS = {"c": ("CC", "clang"), "cpp": ("CXX", "clang++")}
 
-# Combined image: which schemes to include; None means every scheme.
+# Combined images restrict these languages to a curated set of schemes.
 COMBINED_SCHEMES = {
     "c": {"switch"},
     "cpp": {"variant", "virtual"},
     "ppc_llvm": {"case", "union"},
-    "rust": None,
-    "go": None,
-    "julia": None,
 }
 
 
 class Case(NamedTuple):
     lang: str
     variant: str
-    label: str
     scheme: str
-    axis: str
+    arrangement: str
+
+    @property
+    def label(self) -> str:
+        label = f"{LANG_TITLES[self.lang]} {self.scheme}-{self.arrangement}"
+        return f"{label} (Clang)" if self.lang in CLANG_TOOLS else label
 
 
-def compiler_name(compiler: str) -> str:
-    try:
-        result = subprocess.run(
-            [compiler, "--version"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return Path(compiler).name
-    version = result.stdout.lower()
-    if "clang" in version:
-        return "Clang"
-    if "gcc" in version or "free software foundation" in version:
-        return "GCC"
-    return Path(compiler).name
+def build_cases(implementations: list[Implementation]) -> list[Case]:
+    return [
+        Case(impl.lang, impl.variant, impl.scheme, impl.arrangement)
+        for lang in LANG_TITLES
+        for impl in implementations
+        if impl.lang == lang
+        and not (lang == "ppc_llvm" and impl.scheme in {"c-switch", "c-vtable"})
+    ]
 
 
-COMPILERS = {
-    lang: compiler_name(path) for lang, path in _COMPILER_PATHS.items()
-}
-
-
-def build_cases() -> list[Case]:
-    result = []
-    for lang, schemes in SCHEMES.items():
-        for display, scheme in schemes:
-            if lang in TU_LANGS:
-                entries = [
-                    (f"{scheme}-{axis}", f"{display} {scheme}-{axis}", axis)
-                    for axis in AXES
-                ]
-            elif lang in NOINLINE_LANGS:
-                entries = [
-                    (scheme, f"{display} {scheme}-inline", "inline"),
-                    (
-                        f"{scheme}-noinline",
-                        f"{display} {scheme}-noinline",
-                        "noinline",
-                    ),
-                ]
-            else:
-                entries = [(scheme, f"{display} {scheme}", "")]
-            for variant, label, axis in entries:
-                if lang in COMPILERS:
-                    label += f" ({COMPILERS[lang]})"
-                result.append(Case(lang, variant, label, scheme, axis))
-    return result
-
-
-CASES = build_cases()
-
-
-def alternatives(bench: str) -> int:
-    return int(bench.removeprefix("shapes"))
-
-
-def variant_patterns() -> list[str]:
-    return sorted({case.variant for case in CASES})
-
-
-def combined_cases() -> list[Case]:
+def combined_cases(cases: list[Case], arrangements: set[str]) -> list[Case]:
     selected = []
-    for case in CASES:
-        schemes = COMBINED_SCHEMES[case.lang]
-        if schemes is not None and case.scheme not in schemes:
-            continue
-        if case.lang in TU_LANGS and case.axis != "split":
-            continue
-        if case.lang in NOINLINE_LANGS and case.axis != "noinline":
-            continue
-        selected.append(case)
+    for case in cases:
+        schemes = COMBINED_SCHEMES.get(case.lang)
+        if case.arrangement in arrangements and (
+            schemes is None or case.scheme in schemes
+        ):
+            selected.append(case)
     return selected
 
 
-def combined_inline_cases() -> list[Case]:
-    selected = []
-    for case in CASES:
-        schemes = COMBINED_SCHEMES[case.lang]
-        if schemes is not None and case.scheme not in schemes:
-            continue
-        if case.lang in TU_LANGS and case.axis != "same":
-            continue
-        if case.lang in NOINLINE_LANGS and case.axis != "inline":
-            continue
-        selected.append(case)
-    return selected
-
-
-def run_benchmarks(benches: list[str], target_ms: int) -> list[dict]:
-    subprocess.run(
-        [str(BENCH), "clean", "--lang", "c", "cpp"],
-        cwd=ROOT,
-        check=True,
-    )
+def run_benchmarks(
+    benches: Iterable[str], cases: list[Case], target_ms: int
+) -> list[dict]:
+    langs = sorted({case.lang for case in cases})
+    variants = sorted({case.variant for case in cases})
     env = dict(os.environ)
-    env["CC"] = C_COMPILER
-    env["CXX"] = CPP_COMPILER
+    native_langs = [lang for lang in CLANG_TOOLS if lang in langs]
+    for lang in native_langs:
+        variable, tool = CLANG_TOOLS[lang]
+        env[variable] = find_compiler(tool)
+    if native_langs:
+        subprocess.run(
+            [str(BENCH), "clean", "--lang", *native_langs],
+            cwd=ROOT,
+            check=True,
+        )
 
     with tempfile.TemporaryDirectory() as tmp:
         results_path = Path(tmp) / "results.json"
@@ -238,9 +154,9 @@ def run_benchmarks(benches: list[str], target_ms: int) -> list[dict]:
                 "run",
                 *benches,
                 "--lang",
-                *LANGS,
+                *langs,
                 "--variant",
-                *variant_patterns(),
+                *variants,
                 "--target-ms",
                 str(target_ms),
                 "--json",
@@ -248,16 +164,9 @@ def run_benchmarks(benches: list[str], target_ms: int) -> list[dict]:
             ],
             cwd=ROOT,
             env=env,
-            check=False,
+            check=True,
         )
-        if not results_path.is_file():
-            raise SystemExit("bench.py did not write a results file")
-        return json.loads(results_path.read_text())["rows"]
-
-
-def load_results(path: Path) -> list[dict]:
-    data = json.loads(path.read_text())
-    return data["rows"] if isinstance(data, dict) else data
+        return load_results(results_path)
 
 
 def plain_tick(value: float, _position: int) -> str:
@@ -268,19 +177,19 @@ def plot_cases(
     title: str,
     cases: list[Case],
     values: dict[tuple[str, str, str], float],
-    benches: list[str],
+    alternatives: dict[str, int],
     path: Path,
     color_by_scheme: bool = False,
     solid_lines: bool = False,
 ) -> Path:
-    xs = [alternatives(bench) for bench in benches]
+    xs = list(alternatives.values())
     series = []
     skipped = []
     for case in cases:
         points = sorted(
             (
-                (alternatives(bench), values[(case.lang, bench, case.variant)])
-                for bench in benches
+                (count, values[(case.lang, bench, case.variant)])
+                for bench, count in alternatives.items()
                 if (case.lang, bench, case.variant) in values
             )
         )
@@ -322,13 +231,13 @@ def plot_cases(
             [y for _, y in points],
             label=case.label,
             color=color,
-            marker=MARKERS[index] if show_markers else None,
+            marker=MARKERS[index % len(MARKERS)] if show_markers else None,
             linestyle=(
                 "-"
                 if solid_lines
                 else (
                     (0, (2, 1))
-                    if case.axis in ("same", "inline")
+                    if case.arrangement in ("same", "inline")
                     else "-"
                 )
             ),
@@ -369,7 +278,7 @@ def plot_cases(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("benches", nargs="*", default=DEFAULT_BENCHES)
+    parser.add_argument("benches", nargs="*")
     parser.add_argument("--target-ms", type=int, default=200)
     parser.add_argument(
         "--out",
@@ -385,10 +294,15 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    alternatives, implementations = load_shapes(args.benches)
+    cases = build_cases(implementations)
+    if not cases:
+        raise SystemExit("no plotted implementations for the selected benchmarks")
+
     rows = (
         load_results(args.results)
         if args.results is not None
-        else run_benchmarks(args.benches, args.target_ms)
+        else run_benchmarks(alternatives, cases, args.target_ms)
     )
     values = {
         (row["lang"], row["bench"], row["variant"]): float(row["ns_per_iter"])
@@ -402,15 +316,15 @@ def main() -> int:
             json.dumps(rows, indent=2) + "\n"
         )
 
-    for lang in SCHEMES:
-        title = (
-            f"{LANG_TITLES[lang]}: ns/iter vs number of alternatives"
-        )
+    for lang, display in LANG_TITLES.items():
+        language_cases = [case for case in cases if case.lang == lang]
+        if not language_cases:
+            continue
         path = plot_cases(
-            title,
-            [case for case in CASES if case.lang == lang],
+            f"{display}: ns/iter vs number of alternatives",
+            language_cases,
             values,
-            args.benches,
+            alternatives,
             args.out / f"{lang.replace('_', '-')}-alternatives.png",
             color_by_scheme=True,
         )
@@ -418,18 +332,18 @@ def main() -> int:
 
     path = plot_cases(
         "Combined (split/noinline): ns/iter vs number of alternatives",
-        combined_cases(),
+        combined_cases(cases, {"split", "noinline"}),
         values,
-        args.benches,
+        alternatives,
         args.out / "combined-alternatives.png",
     )
     print(f"wrote {path}")
 
     path = plot_cases(
         "Combined (same/inline): ns/iter vs number of alternatives",
-        combined_inline_cases(),
+        combined_cases(cases, {"same", "inline"}),
         values,
-        args.benches,
+        alternatives,
         args.out / "combined-inline-alternatives.png",
         solid_lines=True,
     )

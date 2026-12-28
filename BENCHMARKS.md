@@ -6,7 +6,7 @@ one `Shape` argument, one method (`area`), one container, no multimethods.
 
 ## Workload
 
-Use the existing `data/shapes3` workload:
+Use the generated `build/workspace/data/shapes3` workload:
 
 - `input.txt` builds a mixed container of rectangles, circles, and triangles.
 - `expected.txt` is the deterministic stdout.
@@ -36,8 +36,8 @@ library sum type.
 | Go | `iface`: interface method | — | `[]Shape` interface |
 | Julia | `union`: `Vector{Union{...}}` + methods | — | inline union vector |
 | Julia | `abstract`: abstract type + dispatch | — | `Vector{Shape}` |
-| PPC | `union`: open `struct union` generalization + handlers | `same`, `split` | inline `Shape shapes[N]` |
-| PPC | `union-const`: closed `struct union ... const` + handlers | `same`, `split` | inline `Shape shapes[N]` |
+| PPC | `union`: open `struct union` generalization + handlers | `same`, `split` | `Shape *shapes[N]` |
+| PPC | `union-const`: closed `struct union ... const` + handlers | `same`, `split` | `Shape *shapes[N]` |
 | PPC | `case`: open `struct case` generalization + handlers | `same`, `split` | `Shape *shapes[N]` |
 | PPC | `case-const`: closed `struct case ... const` + handlers | `same`, `split` | `Shape *shapes[N]` |
 | PPC | `c-switch`: plain C `enum` + `union` + `switch` | `same`, `split` | inline array |
@@ -51,7 +51,7 @@ The PPC `c-switch` and `c-vtable` variants contain no PPC syntax. They are
 compiled by `ppchibicc` as ordinary C to detect code-generation regressions in
 the compiler itself.
 
-All variants in this matrix are implemented at the source paths listed below.
+All variants in this matrix are rendered to the workspace paths listed below.
 
 ## Translation-unit variants
 
@@ -67,10 +67,9 @@ the variant name:
 itself is not moved across the boundary. Only the per-shape dispatch
 (`shape_area`, `ShapeArea<>` handlers, `area()` bodies) moves.
 
-The sources are duplicated on purpose: each arrangement is a standalone
-directory, so a variant can be read and changed without a build-system switch.
-C and C++ use `-O3 -DNDEBUG` without LTO; LTO would erase the boundary and is
-not used.
+Each arrangement renders into a standalone directory. Edit the templates,
+not the generated sources. C and C++ use `-O3 -DNDEBUG` without LTO; LTO
+would erase the boundary and is not used.
 
 Rust has no translation-unit variants in this matrix. rustc inlines crate-wide
 at `-O3`; a separate library crate did not stop it. The `-noinline` variants
@@ -105,8 +104,8 @@ They measure handler inlining; `abstract` dispatch is already indirect, while
 
 The matrix deliberately compares layout plus dispatch:
 
-- closed variants store shape values inline;
-- open variants store pointers/references and pay an indirect call;
+- tagged and sum-type baselines generally store values inline;
+- the PPC generalizations use a pointer array, including the closed forms;
 - Rust `dyn` stores fat pointers; `Box<dyn Trait>` is the owning form;
 - Go interfaces store an itab/data pair, not a plain pointer;
 - Julia `Union` may union-split rather than perform dynamic dispatch.
@@ -122,55 +121,21 @@ benchmark's own translation units. Julia dumps the JIT-emitted native code for
 the specializations that ran. Use the `-same`/`-split` dumps to check whether a
 dispatch body was inlined or arrived as a cross-unit call.
 
-## Naming and runner model
+## Selecting implementations
 
-Variants are named after the scheme (`switch`, `vtable`, `variant`, `virtual`,
-`enum`, `dyn`, `iface`, `union`, `union-const`, `abstract`, `case`,
-`case-const`, `c-switch`, `c-vtable`) plus the `-same`/`-split` suffix where the
-TU axis exists, or `-noinline` for the Go/Rust/Julia inlining arm:
+The suite-wide `alternatives` sweep applies to every implementation.
+Each implementation group in `suites/shapes/suite.toml` sweeps only its
+own `scheme` and `arrangement` values, with an explicit output file list.
+For example, the C++ virtual split point selects `cpp/main.virtual.cpp.j2`
+and builds `main.cpp` and `shape-area.cpp` as separate translation units.
+Each C and C++ scheme has a complete `main` template showing its own setup,
+storage, and timed loop. The plain-C PPC points reuse the C templates.
 
-```text
-benchmarks/c/src/shapes3-switch-same/main.c
-benchmarks/c/src/shapes3-switch-split/{main.c,shape-area.c,shape-area.h}
-benchmarks/c/src/shapes3-vtable-same/main.c
-benchmarks/c/src/shapes3-vtable-split/{main.c,shape-area.c,shape-area.h}
-benchmarks/cpp/src/shapes3-switch-same/main.cpp
-benchmarks/cpp/src/shapes3-switch-split/{main.cpp,shape-area.cpp,shape-area.h}
-benchmarks/cpp/src/shapes3-variant-same/main.cpp
-benchmarks/cpp/src/shapes3-variant-split/{main.cpp,shape-area.cpp,shape-area.h,shapes.cpp,shapes.h}
-benchmarks/cpp/src/shapes3-virtual-same/main.cpp
-benchmarks/cpp/src/shapes3-virtual-split/{main.cpp,shape-area.cpp,shape-area.h}
-benchmarks/rust/src/bin/shapes3-enum.rs
-benchmarks/rust/src/bin/shapes3-enum-noinline.rs
-benchmarks/rust/src/bin/shapes3-dyn.rs
-benchmarks/rust/src/bin/shapes3-dyn-noinline.rs
-benchmarks/go/src/shapes3-switch/main.go
-benchmarks/go/src/shapes3-switch-noinline/main.go
-benchmarks/go/src/shapes3-iface/main.go
-benchmarks/go/src/shapes3-iface-noinline/main.go
-benchmarks/julia/src/shapes3-union.jl
-benchmarks/julia/src/shapes3-union-noinline.jl
-benchmarks/julia/src/shapes3-abstract.jl
-benchmarks/julia/src/shapes3-abstract-noinline.jl
-benchmarks/ppc/src/shapes3-union-split/{main.ppc,shape-area.ppc,shape.h}
-benchmarks/ppc/src/shapes3-union-same/{main.ppc,shape-area.inc,shape.h}
-benchmarks/ppc/src/shapes3-union-const-split/{main.ppc,shape-area.ppc,shape.h}
-benchmarks/ppc/src/shapes3-union-const-same/{main.ppc,shape-area.inc,shape.h}
-benchmarks/ppc/src/shapes3-case-split/{main.ppc,shape-area.ppc,shape.h}
-benchmarks/ppc/src/shapes3-case-same/{main.ppc,shape-area.inc,shape.h}
-benchmarks/ppc/src/shapes3-case-const-split/{main.ppc,shape-area.ppc,shape.h}
-benchmarks/ppc/src/shapes3-case-const-same/{main.ppc,shape-area.inc,shape.h}
-benchmarks/ppc/src/shapes3-c-switch-same/main.ppc
-benchmarks/ppc/src/shapes3-c-switch-split/{main.ppc,shape-area.ppc,shape-area.h}
-benchmarks/ppc/src/shapes3-c-vtable-same/main.ppc
-benchmarks/ppc/src/shapes3-c-vtable-split/{main.ppc,shape-area.ppc,shape-area.h}
-```
-
-`shapes2` and `shapes4` .. `shapes10` mirror these paths with a `shapesN-`
-prefix; `shapes2` uses only the rect and circle instances.
-
-The runner reports `bench`, `lang`, and `variant` columns. `--lang` still
-selects languages; all available variants for the selected language run.
+Use `./bench.py list` for the generated IDs (for example
+`arrangement_split_scheme_virtual`), `--lang` to select adapters, and
+`--variant` to match their IDs by glob. Use `./bench.py list --json` to
+inspect the coordinates directly. The historical disassembly reports use
+the previous short variant labels.
 
 ## Compiler variants
 
@@ -206,7 +171,8 @@ add alternatives in order. They exist to observe switch-lowering and dispatch
 thresholds as the number of alternatives grows; see [DISASM4.md](DISASM4.md)
 for the four-shape dispatch snapshot.
 
-All `shapes*` sources and data are generated from
-`benchgen/suites/shapes/`. Change `config.py` or the renderers, run
-`./bench.py gen`, and commit the output. `./bench.py gen --check` rejects stale
-generated files.
+The `alternatives` sweep and the implementation file lists are declared in
+`suites/shapes/suite.toml`. The Jinja templates generate the source code;
+`workload.py` supplies the fixtures and the reference result. Use
+`./bench.py gen shapes` to inspect the generated files, or
+`./bench.py list --json` to read the axes and variants without generating files.

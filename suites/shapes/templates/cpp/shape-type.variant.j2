@@ -1,0 +1,2 @@
+using Shape = std::variant<{{ kinds | map(attribute='typ') | join(', ') }}>;
+

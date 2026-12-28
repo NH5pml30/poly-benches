@@ -2,21 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ._util import discovered_variants, sh, sh_output
+from ._util import sh, sh_output
 
 
-def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "benchmarks" / "go" / "src", bench)
-
-
-def exists(root: Path, bench: str, variant: str) -> bool:
-    return (
-        root / "benchmarks" / "go" / "src" / f"{bench}-{variant}" / "main.go"
-    ).is_file()
-
-
-def setup(root: Path) -> None:
-    sh(["go", "mod", "download"], cwd=root / "benchmarks" / "go")
+def setup(support: Path) -> None:
+    sh(["go", "mod", "download"], cwd=support / "go")
 
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
@@ -41,4 +31,4 @@ def disasm(
     if not full:
         cmd.extend(["-s", r"^main\."])
     cmd.append(str(binary))
-    return sh_output(cmd, cwd=root / "go")
+    return sh_output(cmd, cwd=root / "benchmarks" / "go")

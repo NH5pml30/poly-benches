@@ -1,0 +1,11 @@
+enum ShapeKind { {{ kinds | map(attribute='tag') | map('upper') | join(', ') }} };
+
+struct Shape {
+    ShapeKind kind;
+    union {
+{% for k in kinds %}
+        {{ k.typ }} {{ k.member }};
+{% endfor %}
+    };
+};
+

@@ -3,7 +3,8 @@
 
 The script exports CC/CXX for each compiler, cleans the C/C++ build
 directories, and lets the existing c/cpp adapters configure CMake with that
-compiler. No compiler-specific adapters are involved.
+compiler. No compiler-specific adapters are involved. Pass ``--results PATH``
+to plot saved results without building or running benchmarks.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 import matplotlib
@@ -22,17 +25,13 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-ROOT = Path(__file__).resolve().parents[1]
-BENCH = ROOT / "bench.py"
+if __package__:
+    from ._catalog import BENCH, ROOT, Implementation, load_results, load_shapes
+else:
+    from _catalog import BENCH, ROOT, Implementation, load_results, load_shapes
+
 DEFAULT_OUT = ROOT / "artifacts" / "graphs" / Path(__file__).stem
-DEFAULT_BENCHES = [f"shapes{n}" for n in range(2, 11)]
-GRAPH_SERIES = {
-    "c": ("C", ("switch-same", "vtable-same")),
-    "cpp": (
-        "C++",
-        ("switch-same", "variant-same", "virtual-same"),
-    ),
-}
+LANG_TITLES = {"c": "C", "cpp": "C++"}
 
 
 def find_gxx() -> str | None:
@@ -65,30 +64,26 @@ def compiler_env(name: str) -> dict[str, str]:
 
 
 def run_compiler(
-    name: str, benches: list[str], variant: str, target_ms: int
+    name: str, benches: Iterable[str], variants: list[str], target_ms: int
 ) -> list[dict]:
+    env = {**os.environ, **compiler_env(name)}
     subprocess.run(
-        [str(BENCH), "clean", "--lang", "c", "cpp"],
+        [str(BENCH), "clean", "--lang", *LANG_TITLES],
         cwd=ROOT,
         check=True,
     )
 
-    env = dict(os.environ)
-    env.update(compiler_env(name))
-
-    with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tmp:
-        results_path = Path(tmp.name)
-    try:
+    with tempfile.TemporaryDirectory() as tmp:
+        results_path = Path(tmp) / "results.json"
         subprocess.run(
             [
                 str(BENCH),
                 "run",
                 *benches,
                 "--lang",
-                "c",
-                "cpp",
+                *LANG_TITLES,
                 "--variant",
-                variant,
+                *variants,
                 "--target-ms",
                 str(target_ms),
                 "--json",
@@ -96,54 +91,49 @@ def run_compiler(
             ],
             cwd=ROOT,
             env=env,
-            check=False,
+            check=True,
         )
-        return json.loads(results_path.read_text())["rows"]
-    finally:
-        results_path.unlink(missing_ok=True)
-
-
-def alternatives(bench: str) -> int:
-    return int(bench.removeprefix("shapes"))
+        return load_results(results_path)
 
 
 def plot_language(
     family: str,
     title: str,
-    variants: tuple[str, ...],
+    implementations: list[Implementation],
     values: dict[tuple[str, str, str, str], float],
-    benches: list[str],
+    alternatives: dict[str, int],
     out: Path,
-):
+) -> Path | None:
     usable = [
-        variant
-        for variant in variants
+        impl
+        for impl in implementations
         if any(
-            (compiler, family, bench, variant) in values
+            (compiler, family, bench, impl.variant) in values
             for compiler in ("gcc", "clang")
-            for bench in benches
+            for bench in alternatives
         )
     ]
     if not usable:
         return None
 
-    xs = [alternatives(bench) for bench in benches]
+    xs = list(alternatives.values())
     fig, axes = plt.subplots(
         1,
         len(usable),
         figsize=(5.2 * len(usable), 4.6),
         squeeze=False,
     )
-    for ax, variant in zip(axes[0], usable):
+    for ax, impl in zip(axes[0], usable):
+        variant = impl.variant
         for compiler, color, marker in (
             ("gcc", "#1f77b4", "o"),
             ("clang", "#ff7f0e", "s"),
         ):
-            points = [
-                (alternatives(bench), values[(compiler, family, bench, variant)])
-                for bench in benches
+            points = sorted(
+                (count, values[(compiler, family, bench, variant)])
+                for bench, count in alternatives.items()
                 if (compiler, family, bench, variant) in values
-            ]
+            )
             if points:
                 ax.plot(
                     [x for x, _ in points],
@@ -153,7 +143,7 @@ def plot_language(
                     linewidth=2,
                     label=compiler.upper(),
                 )
-        ax.set_title(variant)
+        ax.set_title(f"{impl.scheme} ({impl.arrangement})")
         ax.set_xlabel("Number of alternatives")
         ax.set_ylabel("ns/iter")
         ax.set_xticks(xs)
@@ -172,9 +162,15 @@ def plot_language(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("benches", nargs="*", default=DEFAULT_BENCHES)
+    parser.add_argument("benches", nargs="*")
     parser.add_argument("--target-ms", type=int, default=200)
-    parser.add_argument("--variant", default="*-same", help="variant glob")
+    parser.add_argument("--variant", help="variant ID glob (default: same-TU variants)")
+    parser.add_argument(
+        "--results",
+        type=Path,
+        metavar="PATH",
+        help="render a saved GCC/Clang results JSON instead of running benchmarks",
+    )
     parser.add_argument(
         "--out",
         type=Path,
@@ -183,37 +179,57 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    rows = []
-    for compiler in ("gcc", "clang"):
-        for row in run_compiler(
-            compiler, args.benches, args.variant, args.target_ms
-        ):
-            rows.append((compiler, row))
+    alternatives, implementations = load_shapes(args.benches)
+    selected = [
+        impl
+        for impl in implementations
+        if impl.lang in LANG_TITLES
+        and (
+            fnmatchcase(impl.variant, args.variant)
+            if args.variant is not None
+            else impl.arrangement == "same"
+        )
+    ]
+    if not selected:
+        selection = "same-TU" if args.variant is None else repr(args.variant)
+        raise SystemExit(f"no C/C++ variants matching {selection} for the selected benchmarks")
 
-    values = {
-        (compiler, row["lang"], row["bench"], row["variant"]): row[
-            "ns_per_iter"
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.results is None:
+        variants = sorted({impl.variant for impl in selected})
+        rows = [
+            {"compiler": compiler, **row}
+            for compiler in ("gcc", "clang")
+            for row in run_compiler(compiler, alternatives, variants, args.target_ms)
         ]
-        for compiler, row in rows
-        if row["status"] == "ok" and row["ns_per_iter"] is not None
+        (args.out / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
+    else:
+        rows = load_results(args.results)
+
+    selected_ids = {(impl.lang, impl.variant) for impl in selected}
+    values = {
+        (row["compiler"], row["lang"], row["bench"], row["variant"]): row["ns_per_iter"]
+        for row in rows
+        if row["bench"] in alternatives
+        and (row["lang"], row["variant"]) in selected_ids
+        and row["status"] == "ok"
+        and row["ns_per_iter"] is not None
     }
 
-    for title, family in (("C", "c"), ("C++", "cpp")):
+    for family, title in LANG_TITLES.items():
         keys = sorted(
             {
                 (bench, variant)
                 for compiler, lang, bench, variant in values
                 if lang == family
             },
-            key=lambda item: (
-                int(item[0].removeprefix("shapes")),
-                item[1],
-            ),
+            key=lambda item: (alternatives[item[0]], item[1]),
         )
         if not keys:
             continue
 
-        print(f"\n## {title} — same-TU variants\n")
+        scope = "same-TU variants" if args.variant is None else "selected variants"
+        print(f"\n## {title} — {scope}\n")
         print("| bench | variant | gcc ns/iter | clang ns/iter | clang/gcc |")
         print("|---|---|---:|---:|---:|")
         for bench, variant in keys:
@@ -227,17 +243,14 @@ def main() -> int:
                 f"{clang_text} | {ratio} |"
             )
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "results.json").write_text(
-        json.dumps(
-            [{"compiler": compiler, **row} for compiler, row in rows],
-            indent=2,
-        )
-        + "\n"
-    )
-    for family, (title, variants) in GRAPH_SERIES.items():
+    for family, title in LANG_TITLES.items():
         path = plot_language(
-            family, title, variants, values, args.benches, args.out
+            family,
+            title,
+            [impl for impl in selected if impl.lang == family],
+            values,
+            alternatives,
+            args.out,
         )
         if path is not None:
             print(f"wrote {path}")

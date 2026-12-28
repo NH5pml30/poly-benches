@@ -1,0 +1,109 @@
+id_format = "{suite}{alternatives}"
+template_root = "templates"
+
+[axes]
+alternatives = [2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+[[implementations]]
+language = "c"
+axes = { scheme = ["switch", "vtable"], arrangement = "same" }
+[implementations.files]
+"shapes.h" = "c/shapes.h.j2"
+"main.c" = "c/main.{{ axes.scheme }}.c.j2"
+
+[[implementations]]
+language = "c"
+axes = { scheme = ["switch", "vtable"], arrangement = "split" }
+[implementations.files]
+"shapes.h" = "c/shapes.h.j2"
+"main.c" = "c/main.{{ axes.scheme }}.c.j2"
+"shape-area.h" = "c/shape-area.h.j2"
+"shape-area.c" = "c/shape-area.c.j2"
+
+[[implementations]]
+language = "cpp"
+axes = { scheme = ["switch", "variant"], arrangement = "same" }
+[implementations.files]
+"shapes.h" = "cpp/shapes.h.j2"
+"main.cpp" = "cpp/main.{{ axes.scheme }}.cpp.j2"
+
+[[implementations]]
+language = "cpp"
+axes = { scheme = "switch", arrangement = "split" }
+[implementations.files]
+"shapes.h" = "cpp/shapes.h.j2"
+"main.cpp" = "cpp/main.{{ axes.scheme }}.cpp.j2"
+"shape-area.h" = "cpp/shape-area.h.j2"
+"shape-area.cpp" = "cpp/shape-area.cpp.j2"
+
+[[implementations]]
+language = "cpp"
+axes = { scheme = "variant", arrangement = "split" }
+[implementations.files]
+"shapes.h" = "cpp/shapes.h.j2"
+"main.cpp" = "cpp/main.{{ axes.scheme }}.cpp.j2"
+"shapes.cpp" = "cpp/shapes.cpp.j2"
+"shape-area.h" = "cpp/shape-area.h.j2"
+"shape-area.cpp" = "cpp/shape-area.cpp.j2"
+
+[[implementations]]
+language = "cpp"
+axes = { scheme = "virtual", arrangement = "same" }
+files = { "main.cpp" = "cpp/main.{{ axes.scheme }}.cpp.j2" }
+
+[[implementations]]
+language = "cpp"
+axes = { scheme = "virtual", arrangement = "split" }
+[implementations.files]
+"main.cpp" = "cpp/main.{{ axes.scheme }}.cpp.j2"
+"shape-area.h" = "cpp/shape-area.h.j2"
+"shape-area.cpp" = "cpp/shape-area.cpp.j2"
+
+[[implementations]]
+language = "go"
+axes = { scheme = ["iface", "switch"], arrangement = ["inline", "noinline"] }
+files = { "main.go" = "go/main.go.j2" }
+
+[[implementations]]
+language = "julia"
+axes = { scheme = ["abstract", "union"], arrangement = ["inline", "noinline"] }
+files = { "main.jl" = "julia/main.jl.j2" }
+
+[[implementations]]
+language = "ppc"
+axes = { scheme = ["c-switch", "c-vtable"], arrangement = "same" }
+[implementations.files]
+"shapes.h" = "c/shapes.h.j2"
+"main.ppc" = "c/main.{{ axes.scheme | replace('c-', '') }}.c.j2"
+
+[[implementations]]
+language = "ppc"
+axes = { scheme = ["c-switch", "c-vtable"], arrangement = "split" }
+[implementations.files]
+"shapes.h" = "c/shapes.h.j2"
+"main.ppc" = "c/main.{{ axes.scheme | replace('c-', '') }}.c.j2"
+"shape-area.h" = "c/shape-area.h.j2"
+"shape-area.ppc" = "c/shape-area.c.j2"
+
+[[implementations]]
+language = "ppc"
+axes = { scheme = ["case", "case-const", "union", "union-const"], arrangement = "same" }
+[implementations.files]
+"shapes.h" = "c/shapes.h.j2"
+"shape.h" = "ppc/shape.h.j2"
+"main.ppc" = "ppc/main.ppc.j2"
+"shape-area.inc" = "ppc/shape-area.ppc.j2"
+
+[[implementations]]
+language = "ppc"
+axes = { scheme = ["case", "case-const", "union", "union-const"], arrangement = "split" }
+[implementations.files]
+"shapes.h" = "c/shapes.h.j2"
+"shape.h" = "ppc/shape.h.j2"
+"main.ppc" = "ppc/main.ppc.j2"
+"shape-area.ppc" = "ppc/shape-area.ppc.j2"
+
+[[implementations]]
+language = "rust"
+axes = { scheme = ["dyn", "enum"], arrangement = ["inline", "noinline"] }
+files = { "main.rs" = "rust/main.rs.j2" }

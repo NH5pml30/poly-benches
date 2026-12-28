@@ -1,0 +1,9 @@
+{% from 'cpp/constructor.j2' import params, initializers %}
+{% for k in kinds %}
+{{ k.typ }}::{{ k.typ }}({{ params(k) }}) : {{ initializers(k) }} {}
+const char *{{ k.typ }}::name() const { return "{{ k.tag }}"; }
+int {{ k.typ }}::area() const { return {{ area(k) }}; }
+{% if not loop.last %}
+
+{% endif %}
+{% endfor %}

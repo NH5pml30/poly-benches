@@ -1,0 +1,18 @@
+{% set linkage = 'static ' if axes.arrangement == 'same' else '' %}
+{{ linkage }}const char *shape_name(const struct Shape *s) {
+    switch (s->kind) {
+{% for k in kinds %}
+    case {{ k.tag | upper }}: return "{{ k.tag }}";
+{% endfor %}
+    }
+    return "shape";
+}
+
+{{ linkage }}int shape_area(const struct Shape *s) {
+    switch (s->kind) {
+{% for k in kinds %}
+    case {{ k.tag | upper }}: return {{ area(k, 's->u.' ~ k.member ~ '.') }};
+{% endfor %}
+    }
+    return 0;
+}

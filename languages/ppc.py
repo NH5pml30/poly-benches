@@ -7,7 +7,6 @@ from pathlib import Path
 
 from ._cmake import build as build_cmake
 from ._disasm import native_disasm, object_files
-from ._util import discovered_variants
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,15 +32,6 @@ def _compiler_and_dir(out: Path) -> tuple[str, Path]:
     identity = f"{compiler}:{stat.st_size}:{stat.st_mtime_ns}"
     digest = hashlib.sha1(identity.encode()).hexdigest()[:8]
     return str(compiler), out / "ppc" / digest
-
-
-def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "benchmarks" / "ppc" / "src", bench)
-
-
-def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "benchmarks" / "ppc" / "src" / f"{bench}-{variant}"
-    return source.is_dir() and any(source.glob("*.ppc"))
 
 
 def setup(root: Path) -> None:

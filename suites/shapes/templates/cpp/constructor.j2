@@ -1,0 +1,7 @@
+{% macro params(kind) -%}
+int {{ kind.fields | join(', int ') }}
+{%- endmacro %}
+
+{% macro initializers(kind) -%}
+{% for field in kind.fields %}{{ field }}({{ field }}){{ ', ' if not loop.last else '' }}{% endfor %}
+{%- endmacro %}

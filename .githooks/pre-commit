@@ -1,8 +1,0 @@
-#!/bin/sh
-set -eu
-cd "$(git rev-parse --show-toplevel)"
-if ! ./bench.py gen --check; then
-    echo "pre-commit: generated benchmark sources are out of date" >&2
-    echo "run ./bench.py gen and stage the result" >&2
-    exit 1
-fi

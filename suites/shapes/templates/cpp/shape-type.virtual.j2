@@ -1,0 +1,24 @@
+{% from 'cpp/constructor.j2' import params, initializers %}
+struct Shape {
+    virtual ~Shape() = default;
+    virtual const char *name() const = 0;
+    virtual int area() const = 0;
+};
+
+{% for k in kinds %}
+struct {{ k.typ }} final : Shape {
+{% if axes.arrangement == 'same' %}
+    {{ 'explicit ' if k.fields | length == 1 else '' }}{{ k.typ }}({{ params(k) }}) : {{ initializers(k) }} {}
+    const char *name() const override { return "{{ k.tag }}"; }
+    int area() const override { return {{ area(k) }}; }
+{% else %}
+    {{ k.typ }}({{ params(k) }});
+    const char *name() const override;
+    int area() const override;
+{% endif %}
+{% for field in k.fields %}
+    int {{ field }};
+{% endfor %}
+};
+
+{% endfor %}

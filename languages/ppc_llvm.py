@@ -9,7 +9,7 @@ from pathlib import Path
 
 from ._disasm import native_disasm
 from ._util import sh
-from .ppc import _compiler, variants as ppc_variants
+from .ppc import _compiler
 
 _OPT = "-O2"
 
@@ -61,15 +61,6 @@ def _build_dir(out: Path) -> tuple[Path, Path, str, str]:
     )
     digest = hashlib.sha1(identity.encode()).hexdigest()[:8]
     return out / "ppc-llvm" / digest, compiler, opt, llc
-
-
-def variants(root: Path, bench: str) -> list[str]:
-    return ppc_variants(root, bench)
-
-
-def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "benchmarks" / "ppc" / "src" / f"{bench}-{variant}"
-    return source.is_dir() and any(source.glob("*.ppc"))
 
 
 def setup(root: Path) -> None:

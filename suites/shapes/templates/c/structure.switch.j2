@@ -1,0 +1,10 @@
+enum shape_kind { {% for k in kinds %}{{ k.tag | upper }}{{ ', ' if not loop.last else '' }}{% endfor %} };
+
+struct Shape {
+    enum shape_kind kind;
+    union {
+{% for k in kinds %}
+        {{ k.typ }} {{ k.member }};
+{% endfor %}
+    } u;
+};

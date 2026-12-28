@@ -4,16 +4,6 @@ from pathlib import Path
 
 from ._cmake import build as build_cmake
 from ._disasm import native_disasm, object_files
-from ._util import discovered_variants
-
-
-def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(root / "benchmarks" / "cpp" / "src", bench)
-
-
-def exists(root: Path, bench: str, variant: str) -> bool:
-    source = root / "benchmarks" / "cpp" / "src" / f"{bench}-{variant}"
-    return source.is_dir() and any(source.glob("*.cpp"))
 
 
 def setup(root: Path) -> None:

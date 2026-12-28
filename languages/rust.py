@@ -3,23 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from ._disasm import rust_disasm
-from ._util import discovered_variants, sh
+from ._util import sh
 
 
-def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(
-        root / "benchmarks" / "rust" / "src" / "bin", bench, ".rs"
-    )
-
-
-def exists(root: Path, bench: str, variant: str) -> bool:
-    return (
-        root / "benchmarks" / "rust" / "src" / "bin" / f"{bench}-{variant}.rs"
-    ).is_file()
-
-
-def setup(root: Path) -> None:
-    sh(["cargo", "fetch"], cwd=root / "benchmarks" / "rust")
+def setup(support: Path) -> None:
+    sh(["cargo", "fetch"], cwd=support / "rust")
 
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:

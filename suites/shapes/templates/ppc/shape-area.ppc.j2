@@ -1,0 +1,11 @@
+#include "shape.h"
+
+int ShapeArea<struct Shape *s>() { return 0; }
+{% for k in kinds %}
+int ShapeArea<Shape.{{ k.member }} *s>() { return {{ area(k, 's->' ~ k.member ~ '.') }}; }
+{% endfor %}
+
+const char *ShapeName<struct Shape *s>() { return "shape"; }
+{% for k in kinds %}
+const char *ShapeName<Shape.{{ k.member }} *s>() { return "{{ k.tag }}"; }
+{% endfor %}

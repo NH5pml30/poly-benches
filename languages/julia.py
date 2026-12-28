@@ -4,31 +4,19 @@ import os
 import subprocess
 from pathlib import Path
 
-from ._util import discovered_variants, sh
+from ._util import sh
 
 
-def variants(root: Path, bench: str) -> list[str]:
-    return discovered_variants(
-        root / "benchmarks" / "julia" / "src", bench, ".jl"
-    )
-
-
-def exists(root: Path, bench: str, variant: str) -> bool:
-    return (
-        root / "benchmarks" / "julia" / "src" / f"{bench}-{variant}.jl"
-    ).is_file()
-
-
-def setup(root: Path) -> None:
+def setup(support: Path) -> None:
     sh(
         [
             "julia",
             "--startup-file=no",
-            f"--project={root / 'benchmarks' / 'julia'}",
+            f"--project={support / 'julia'}",
             "-e",
             "using Pkg; Pkg.instantiate()",
         ],
-        cwd=root,
+        cwd=support,
     )
 
 
