@@ -13,6 +13,7 @@ BENCH = ROOT / "bench.py"
 
 class Implementation(NamedTuple):
     lang: str
+    toolchain: str | None
     variant: str
     scheme: str
     arrangement: str
@@ -47,6 +48,7 @@ def load_shapes(benches: list[str]) -> tuple[dict[str, int], list[Implementation
     implementations = dict.fromkeys(
         Implementation(
             implementation["lang"],
+            implementation["toolchain"],
             implementation["variant"],
             implementation["axes"]["scheme"],
             implementation["axes"]["arrangement"],

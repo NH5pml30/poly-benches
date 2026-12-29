@@ -22,8 +22,8 @@ ns/iter exceeds 100 uses a logarithmic y-axis, labeled as such with plain tick
 values including intermediate values.
 
 C and C++ are built with Clang (``CC=clang``, ``CXX=clang++``); their labels
-show the compiler. Native ppc and the plain-C PPC ports
-(``c-switch``/``c-vtable``) are excluded. One benchmark run builds all
+show the compiler. PPC uses ``ppchibicc-llvm`` and excludes the plain-C
+``c-switch`` and ``c-vtable`` ports. One benchmark run builds all
 configurations in the reusable Clang comparison directory before measuring.
 """
 
@@ -56,7 +56,7 @@ DEFAULT_OUT = ROOT / "artifacts" / "graphs" / Path(__file__).stem
 LANG_TITLES = {
     "c": "C",
     "cpp": "C++",
-    "ppc_llvm": "PPC/LLVM",
+    "ppc": "PPC/LLVM",
     "rust": "Rust",
     "go": "Go",
     "julia": "Julia",
@@ -66,7 +66,7 @@ LANG_TITLES = {
 LANG_COLORS = {
     "c": "#1f77b4",
     "cpp": "#ff7f0e",
-    "ppc_llvm": "#2ca02c",
+    "ppc": "#2ca02c",
     "rust": "#d62728",
     "go": "#9467bd",
     "julia": "#8c564b",
@@ -87,12 +87,13 @@ def find_compiler(name: str) -> str:
 
 
 CLANG_TOOLS = {"c": ("CC", "clang"), "cpp": ("CXX", "clang++")}
+PLOT_TOOLCHAINS = {"ppc": "ppchibicc-llvm"}
 
 # Combined images restrict these languages to a curated set of schemes.
 COMBINED_SCHEMES = {
     "c": {"switch"},
     "cpp": {"variant", "virtual"},
-    "ppc_llvm": {"case", "union"},
+    "ppc": {"case", "union"},
 }
 
 
@@ -118,8 +119,8 @@ def build_cases(implementations: list[Implementation]) -> list[Case]:
         Case(impl.lang, impl.variant, impl.scheme, impl.arrangement, impl.constness)
         for lang in LANG_TITLES
         for impl in implementations
-        if impl.lang == lang
-        and not (lang == "ppc_llvm" and impl.scheme in {"c-switch", "c-vtable"})
+        if impl.lang == lang and impl.toolchain == PLOT_TOOLCHAINS.get(lang)
+        and not (lang == "ppc" and impl.scheme in {"c-switch", "c-vtable"})
     ]
 
 
@@ -130,7 +131,7 @@ def combined_cases(cases: list[Case], arrangements: set[str]) -> list[Case]:
         if (
             case.arrangement in arrangements
             and (schemes is None or case.scheme in schemes)
-            and (case.lang != "ppc_llvm" or case.constness == "open")
+            and (case.lang != "ppc" or case.constness == "open")
         ):
             selected.append(case)
     return selected
@@ -141,6 +142,7 @@ def run_benchmarks(
 ) -> list[dict]:
     langs = sorted({case.lang for case in cases})
     variants = sorted({case.variant for case in cases})
+    toolchains = [PLOT_TOOLCHAINS[lang] for lang in langs if lang in PLOT_TOOLCHAINS]
     env = dict(os.environ)
     for lang, (variable, tool) in CLANG_TOOLS.items():
         if lang in langs:
@@ -157,6 +159,7 @@ def run_benchmarks(
                 *benches,
                 "--lang",
                 *langs,
+                *(("--toolchain", *toolchains) if toolchains else ()),
                 "--variant",
                 *variants,
                 "--target-ms",
@@ -313,10 +316,13 @@ def main() -> int:
         if args.results is not None
         else run_benchmarks(alternatives, cases, args.target_ms, args.repeats)
     )
+    if args.results is not None and any("toolchain" not in row for row in rows):
+        raise SystemExit("saved results lack toolchain metadata; rerun the comparison")
     values = {
         (row["lang"], row["bench"], row["variant"]): float(row["ns_per_iter"])
         for row in rows
-        if row["status"] == "ok" and row["ns_per_iter"] is not None
+        if row["toolchain"] == PLOT_TOOLCHAINS.get(row["lang"])
+        and row["status"] == "ok" and row["ns_per_iter"] is not None
     }
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -334,7 +340,7 @@ def main() -> int:
             language_cases,
             values,
             alternatives,
-            args.out / f"{lang.replace('_', '-')}-alternatives.png",
+            args.out / f"{'ppc-llvm' if lang == 'ppc' else lang}-alternatives.png",
             color_by_scheme=True,
         )
         print(f"wrote {path}")

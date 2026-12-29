@@ -86,7 +86,8 @@ def _declared_implementations(suite: Path, declarations):
         lang = declaration["language"]
         if "variant" in declaration:
             raise ValueError(f"{suite.name}/{lang}: variant is derived from implementation axes")
-        for point in axis_points(declaration.get("axes", {})):
+        axes = declaration.get("axes", {})
+        for point in axis_points(axes):
             variant = _variant(point)
             key = (lang, variant)
             if key in entries:

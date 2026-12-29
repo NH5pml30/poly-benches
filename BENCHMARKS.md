@@ -83,7 +83,7 @@ omits `const`, so ppchibicc disables its local closed-family catalog and both
 arrangements emit runtime-table dispatch. `const` closes the generalization
 with a trailing `const`, making that catalog available. Native `auto`
 dispatch is still `runtime`, so both native arrangements keep the same table
-path; under `ppc_llvm`
+path; under `ppchibicc-llvm`
 (LLVM `auto` is `switch`) the split changes inlining and dispatch lowering.
 `c-switch`/`c-vtable` are plain C:
 native ppchibicc has no optimizer; the LLVM backend inlines within a benchmark
@@ -145,8 +145,9 @@ The native PPC adapter (`--lang ppc`) uses `ppchibicc`:
 2. `ppchibicc` on `PATH`
 3. `../pp-chibicc/bin/ppchibicc`
 
-Both backends build the same CMake targets in separate directories.
-`--lang ppc_llvm` uses `--backend=llvm -O3` for compilation and linking.
+All PPC toolchains build the same CMake targets in separate directories.
+`--lang ppc --toolchain ppchibicc-llvm` uses `--backend=llvm -O3` for
+compilation and linking.
 It requires `opt` and `llc`; discovery uses
 `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
 versioned tools (for example `opt-21`/`llc-21`). LLVM 15 or newer is required

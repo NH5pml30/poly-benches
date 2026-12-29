@@ -1,3 +1,6 @@
+import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from collections import Counter
@@ -202,9 +205,37 @@ class CatalogTest(unittest.TestCase):
                             {path.name for path in generated.iterdir()},
                             {"main.ppc", "shape.h", "shapes.h", handler},
                         )
-                        header = (generated / "shape.h").read_text()
-                        self.assertIn(f"typedef struct Shape {{}} {scheme} ", header)
-                        self.assertIn(f"}} {qualifier}Shape;\n", header)
+                        if (scheme, constness) != ("case", "open"):
+                            header = (generated / "shape.h").read_text()
+                            self.assertIn(f"typedef struct Shape {{}} {scheme} ", header)
+                            self.assertIn(f"}} {qualifier}Shape;\n", header)
+
+    def test_shapes_cli_lists_all_ppc_variants_for_each_toolchain(self):
+        root = Path(__file__).resolve().parents[1]
+        toolchains = ("ppchibicc-native", "ppchibicc-llvm", "ppclang")
+        listing = subprocess.run(
+            [sys.executable, root / "bench.py", "list", "--json", "--lang", "ppc", "--toolchain", *toolchains],
+            cwd=root, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        shapes = [case for case in json.loads(listing.stdout)["cases"] if case["suite"] == "shapes"]
+        self.assertCountEqual([case["id"] for case in shapes], [f"shapes{n}" for n in range(2, 11)])
+
+        variants = [
+            f"arrangement_{arrangement}_{suffix}"
+            for arrangement in ("same", "split")
+            for suffix in (
+                "scheme_c-switch", "scheme_c-vtable",
+                "constness_open_scheme_case", "constness_const_scheme_case",
+                "constness_open_scheme_union", "constness_const_scheme_union",
+            )
+        ]
+        for case in shapes:
+            with self.subTest(case=case["id"]):
+                self.assertCountEqual(
+                    [(impl["lang"], impl["toolchain"], impl["variant"]) for impl in case["implementations"]],
+                    [("ppc", toolchain, variant) for toolchain in toolchains for variant in variants],
+                )
 
     def test_shapes_workload_has_fixed_cardinality_and_covers_each_kind(self):
         root = Path(__file__).resolve().parents[1]

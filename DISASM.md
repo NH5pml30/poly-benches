@@ -6,7 +6,7 @@ pairs and the closed `case-const`/`union-const` variants. It is generated from:
 
 ```sh
 ./bench.py disasm shapes3
-./bench.py disasm shapes3 --lang ppc_llvm
+./bench.py disasm shapes3 --lang ppc --toolchain ppchibicc-llvm
 ```
 
 The dumps live under `build/disasm/shapes3/` and are not committed. Raw dumps
@@ -33,7 +33,7 @@ All loops below were located by the timing calls in the dump
 
 Addresses and compiler versions describe that snapshot, not necessarily the
 host reading this file. Regenerate with `./bench.py disasm shapes3` and
-`./bench.py disasm shapes3 --lang ppc_llvm` to refresh them.
+`./bench.py disasm shapes3 --lang ppc --toolchain ppchibicc-llvm` to refresh them.
 
 ## Summary
 

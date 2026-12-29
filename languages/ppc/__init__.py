@@ -2,15 +2,24 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shlex
 import shutil
 from pathlib import Path
+from typing import NamedTuple
 
 from .._cmake import build as build_cmake
 from .._disasm import native_disasm, object_files
 
-PROFILES = {"ppc_llvm": "llvm"}
+DEFAULT_TOOLCHAIN = "ppchibicc-native"
 
 _ROOT = Path(__file__).resolve().parents[2]
+
+
+class _Configuration(NamedTuple):
+    compiler: Path
+    configure_options: tuple[str, ...]
+    tools: tuple[Path, ...] = ()
+    env: dict[str, str] | None = None
 
 
 def _compiler() -> Path:
@@ -65,46 +74,100 @@ def _llvm_tools() -> tuple[Path, Path]:
     )
 
 
+def _fork_tool(env_name: str, default: Path, label: str) -> Path:
+    value = os.environ.get(env_name)
+    path = Path(value) if value else default
+    if value and not os.path.dirname(value) and not path.is_file():
+        found = shutil.which(value)
+        if found is not None:
+            path = Path(found)
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise RuntimeError(
+            f"fork {label} not found or not executable: {path}; "
+            f"set {env_name} to the fork {label} executable (path or command name)"
+        )
+    # Keep the invocation name: the usual ld.lld symlink points to the lld
+    # dispatcher, which selects its ELF mode from argv[0].
+    return path.absolute()
+
+
+def _clang_tools() -> tuple[Path, Path]:
+    compiler = _fork_tool(
+        "PPC_CLANG", _ROOT.parent / "llvm-project" / "build" / "bin" / "clang", "Clang"
+    )
+    linker = _fork_tool("PPC_CLANG_LLD", compiler.with_name("ld.lld"), "ld.lld")
+    return compiler, linker
+
+
+def _resolve_native() -> _Configuration:
+    return _Configuration(_compiler(), ("-DPOLYBENCH_PPC_LLVM=OFF",))
+
+
+def _resolve_llvm() -> _Configuration:
+    compiler = _compiler()
+    opt, llc = _llvm_tools()
+    return _Configuration(
+        compiler,
+        ("-DPOLYBENCH_PPC_LLVM=ON",),
+        tools=(opt, llc),
+        env={"PPCHIBICC_LLVM_OPT": str(opt), "PPCHIBICC_LLVM_LLC": str(llc)},
+    )
+
+
+def _resolve_clang() -> _Configuration:
+    compiler, linker = _clang_tools()
+    # Apply the linker choice to CMake's compiler probes as well as targets.
+    ld_flag = shlex.quote(f"--ld-path={linker}")
+    return _Configuration(
+        compiler,
+        ("-DPOLYBENCH_PPC_LLVM=OFF", f"-DCMAKE_EXE_LINKER_FLAGS={ld_flag}"),
+        tools=(linker,),
+    )
+
+
+TOOLCHAINS = {
+    DEFAULT_TOOLCHAIN: _resolve_native,
+    "ppchibicc-llvm": _resolve_llvm,
+    "ppclang": _resolve_clang,
+}
+
+
 def _file_identity(path: Path) -> str:
     stat = path.stat()
     return f"{path}:{stat.st_size}:{stat.st_mtime_ns}"
 
 
-def _build_profile(out: Path, llvm: bool) -> tuple[str, Path, tuple[Path, Path] | None]:
-    compiler = _compiler()
-    identity = _file_identity(compiler)
-    tools = _llvm_tools() if llvm else None
-    if tools is not None:
-        opt, llc = tools
-        identity = "\0".join((identity, _file_identity(opt), _file_identity(llc)))
+def _build_dir(out: Path, toolchain: str, config: _Configuration) -> Path:
+    identity = "\0".join(
+        _file_identity(tool) for tool in (config.compiler, *config.tools)
+    )
     digest = hashlib.sha1(identity.encode()).hexdigest()[:8]
-    return str(compiler), out / ("ppc-llvm" if llvm else "ppc") / digest, tools
+    return out / "ppc" / toolchain / digest
 
 
-def setup(support: Path) -> None:
-    pass
+def setup(support: Path, *, toolchain: str) -> None:
+    if toolchain == "ppclang":
+        _clang_tools()
 
 
-def build(root: Path, out: Path, bench: str, variant: str, *, llvm: bool = False) -> None:
-    compiler, build_dir, tools = _build_profile(out, llvm)
-    env = None
-    if tools is not None:
-        opt, llc = tools
-        env = dict(os.environ, PPCHIBICC_LLVM_OPT=str(opt), PPCHIBICC_LLVM_LLC=str(llc))
+def build(
+    root: Path, out: Path, bench: str, variant: str, *, toolchain: str
+) -> None:
+    config = TOOLCHAINS[toolchain]()
     build_cmake(
         root / "benchmarks" / "ppc",
-        build_dir,
+        _build_dir(out, toolchain, config),
         f"{bench}-{variant}",
-        c_compiler=compiler,
-        configure_options=(f"-DPOLYBENCH_PPC_LLVM={'ON' if llvm else 'OFF'}",),
-        env=env,
+        c_compiler=str(config.compiler),
+        configure_options=config.configure_options,
+        env=dict(os.environ, **config.env) if config.env is not None else None,
     )
 
 
 def command(
-    root: Path, out: Path, bench: str, variant: str, *, llvm: bool = False
+    root: Path, out: Path, bench: str, variant: str, *, toolchain: str
 ) -> list[str]:
-    _, build_dir, _ = _build_profile(out, llvm)
+    build_dir = _build_dir(out, toolchain, TOOLCHAINS[toolchain]())
     return [str(build_dir / "bin" / f"{bench}-{variant}")]
 
 
@@ -115,10 +178,10 @@ def disasm(
     variant: str,
     full: bool = False,
     *,
-    llvm: bool = False,
+    toolchain: str,
 ) -> str:
     target = f"{bench}-{variant}"
-    _, build_dir, _ = _build_profile(out, llvm)
+    build_dir = _build_dir(out, toolchain, TOOLCHAINS[toolchain]())
     return native_disasm(
         build_dir / "bin" / target, object_files(build_dir, target), full
     )

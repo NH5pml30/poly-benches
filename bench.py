@@ -29,31 +29,57 @@ BUILD = ROOT / "build"
 TARGET_NS_DEFAULT = 1_000_000_000
 
 
-class Adapter(NamedTuple):
-    source_language: str
-    module: ModuleType
-
-
-def load_adapters() -> dict[str, Adapter]:
+def load_adapters() -> dict[str, ModuleType]:
     adapters = {}
     for info in pkgutil.iter_modules(languages.__path__):
         if not info.ispkg or info.name.startswith("_"):
             continue
-        package = importlib.import_module(f"languages.{info.name}")
-        profiles = getattr(package, "PROFILES", {})
-        for name, profile in ((info.name, ""), *profiles.items()):
-            if name in adapters:
-                raise RuntimeError(f"duplicate language adapter: {name}")
-            module = importlib.import_module(f".{profile}", package.__name__) if profile else package
-            for attr in ("setup", "build", "command", "disasm"):
-                if not hasattr(module, attr):
-                    raise RuntimeError(f"language adapter {module.__name__} is missing {attr}()")
-            adapters[name] = Adapter(info.name, module)
+        module = importlib.import_module(f"languages.{info.name}")
+        for attr in ("setup", "build", "command", "disasm"):
+            if not hasattr(module, attr):
+                raise RuntimeError(f"language adapter {module.__name__} is missing {attr}()")
+        toolchains = getattr(module, "TOOLCHAINS", {})
+        if toolchains and getattr(module, "DEFAULT_TOOLCHAIN", None) not in toolchains:
+            raise RuntimeError(f"language adapter {module.__name__} needs a registered default toolchain")
+        adapters[info.name] = module
     return dict(sorted(adapters.items()))
 
 
 ADAPTERS = load_adapters()
 LANGS = tuple(ADAPTERS)
+
+
+class Target(NamedTuple):
+    lang: str
+    toolchain: str | None
+
+    @property
+    def directory(self) -> Path:
+        return Path(self.lang, self.toolchain) if self.toolchain else Path(self.lang)
+
+    def call(self, name: str, *args):
+        method = getattr(ADAPTERS[self.lang], name)
+        if self.toolchain is None:
+            return method(*args)
+        return method(*args, toolchain=self.toolchain)
+
+
+def select_targets(langs, requested) -> list[Target]:
+    requested = tuple(dict.fromkeys(requested or ()))
+    unmatched = set(requested)
+    targets = []
+    for lang in langs:
+        adapter = ADAPTERS[lang]
+        available = getattr(adapter, "TOOLCHAINS", {})
+        names = [name for name in requested if name in available]
+        if names:
+            unmatched.difference_update(names)
+            targets.extend(Target(lang, name) for name in names)
+        else:
+            targets.append(Target(lang, getattr(adapter, "DEFAULT_TOOLCHAIN", None)))
+    if unmatched:
+        raise BenchError(f"unknown toolchain for selected languages: {', '.join(sorted(unmatched))}")
+    return targets
 
 
 @lru_cache(maxsize=1)
@@ -72,9 +98,8 @@ def pick_benches(names: list[str]) -> list[Case]:
 def selected_variants(
     lang: str, case: Case, patterns: list[str] | None = None
 ):
-    source_lang = ADAPTERS[lang].source_language
     for impl in case.implementations:
-        if impl.lang == source_lang and (
+        if impl.lang == lang and (
             not patterns or any(fnmatch.fnmatchcase(impl.variant, pattern) for pattern in patterns)
         ):
             yield impl
@@ -86,20 +111,24 @@ class BuildTree:
         self.compiled = path / "compiled"
         self.workspace = Workspace(ROOT, path / "workspace")
 
-    def invocation_path(self, case: Case, lang: str, impl: Implementation) -> Path:
-        return self.compiled / lang.replace("_", "-") / "invocations" / case.id / f"{impl.variant}.json"
+    def invocation_path(self, case: Case, target: Target, impl: Implementation) -> Path:
+        return self.compiled / target.directory / "invocations" / case.id / f"{impl.variant}.json"
 
 
-Selection = list[tuple[Case, list[tuple[str, Implementation]]]]
+Selection = list[tuple[Case, list[tuple[Target, Implementation]]]]
 
 
 def select(args) -> Selection:
+    targets_by_lang: dict[str, list[Target]] = {}
+    for target in select_targets(args.lang, args.toolchain):
+        targets_by_lang.setdefault(target.lang, []).append(target)
     selected = []
     for case in pick_benches(args.benches):
         implementations = [
-            (lang, impl)
-            for lang in args.lang
+            (target, impl)
+            for lang, targets in targets_by_lang.items()
             for impl in selected_variants(lang, case, args.variant)
+            for target in targets
         ]
         if implementations:
             selected.append((case, implementations))
@@ -108,29 +137,31 @@ def select(args) -> Selection:
     return selected
 
 
-def build(tree: BuildTree, case: Case, lang: str, impl: Implementation) -> None:
+def build(tree: BuildTree, case: Case, target: Target, impl: Implementation) -> None:
     tree.workspace.materialize(case, impl)
-    ADAPTERS[lang].module.build(tree.workspace.output, tree.compiled, case.id, impl.variant)
+    target.call("build", tree.workspace.output, tree.compiled, case.id, impl.variant)
 
 
 def build_all(tree: BuildTree, selected: Selection) -> None:
     tree.workspace.prepare(cases().values())
     for case, implementations in selected:
         tree.workspace.fixtures(case)
-        for lang, impl in implementations:
-            path = tree.invocation_path(case, lang, impl)
+        for target, impl in implementations:
+            path = tree.invocation_path(case, target, impl)
             try:
                 path.unlink(missing_ok=True)
-                build(tree, case, lang, impl)
-                command = ADAPTERS[lang].module.command(
-                    tree.workspace.output, tree.compiled, case.id, impl.variant
+                build(tree, case, target, impl)
+                command = target.call(
+                    "command", tree.workspace.output, tree.compiled, case.id, impl.variant
                 )
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(json.dumps({
                     "command": command, "checksum_per_iter": case.checksum_per_iter,
                 }))
             except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
-                raise BenchError(f"{case.id}/{lang}[{impl.variant}]: build failed: {exc}") from exc
+                raise BenchError(
+                    f"{case.id}/{target.directory}[{impl.variant}]: build failed: {exc}"
+                ) from exc
 
 
 def prepared_jobs(tree: BuildTree, selected: Selection):
@@ -141,10 +172,10 @@ def prepared_jobs(tree: BuildTree, selected: Selection):
             stdin, expected = tree.workspace.prepared_fixtures(case)
         except OSError as exc:
             raise BenchError(f"{case.id}: prepared fixtures unavailable: {exc}; {rebuild}") from exc
-        for lang, impl in implementations:
-            label = f"{case.id}/{lang}[{impl.variant}]"
+        for target, impl in implementations:
+            label = f"{case.id}/{target.directory}[{impl.variant}]"
             try:
-                invocation = json.loads(tree.invocation_path(case, lang, impl).read_text())
+                invocation = json.loads(tree.invocation_path(case, target, impl).read_text())
                 command = invocation["command"]
                 if shutil.which(command[0]) is None:
                     raise BenchError(f"benchmark executable not found: {command[0]}")
@@ -152,14 +183,14 @@ def prepared_jobs(tree: BuildTree, selected: Selection):
             except (OSError, ValueError, RuntimeError) as exc:
                 raise BenchError(f"{label}: not prepared: {exc}; {rebuild}") from exc
             job = runner.Job(command, ROOT, stdin, expected, invocation["checksum_per_iter"])
-            metadata = {"bench": case.id, "suite": case.suite, **implementation_metadata(case, lang, impl)}
+            metadata = {"bench": case.id, "suite": case.suite, **implementation_metadata(case, target, impl)}
             jobs.append((label, metadata, job))
     return jobs
 
 
-def implementation_metadata(case: Case, lang: str, impl: Implementation) -> dict:
+def implementation_metadata(case: Case, target: Target, impl: Implementation) -> dict:
     return {
-        "lang": lang, "variant": impl.variant,
+        "lang": target.lang, "toolchain": target.toolchain, "variant": impl.variant,
         "axes": dict(case.axes) | dict(impl.axes),
     }
 
@@ -172,8 +203,15 @@ def display_path(path: Path) -> str:
 
 
 def cmd_clean(args) -> int:
-    if args.lang:
-        targets = [BUILD / "compiled" / lang.replace("_", "-") for lang in args.lang]
+    compiled = BUILD / "compiled"
+    if args.toolchain:
+        targets = [
+            compiled / target.directory
+            for target in select_targets(args.lang or LANGS, args.toolchain)
+            if target.toolchain in args.toolchain
+        ]
+    elif args.lang:
+        targets = [compiled / lang for lang in args.lang]
     else:
         targets = [BUILD]
     for target in targets:
@@ -184,25 +222,33 @@ def cmd_clean(args) -> int:
 
 
 def cmd_list(args) -> int:
+    if args.toolchain:
+        targets = select_targets(args.lang, args.toolchain)
+    else:
+        targets = [
+            Target(lang, toolchain)
+            for lang in args.lang
+            for toolchain in getattr(ADAPTERS[lang], "TOOLCHAINS", ()) or (None,)
+        ]
     if args.json:
         print(json.dumps({"cases": [
             {
                 "id": case.id,
                 **case.metadata(),
                 "implementations": [
-                    implementation_metadata(case, lang, impl)
-                    for lang in LANGS for impl in selected_variants(lang, case)
+                    implementation_metadata(case, target, impl)
+                    for target in targets for impl in selected_variants(target.lang, case)
                 ],
             }
             for case in cases().values()
         ]}, indent=2))
     else:
-        print(f"{'bench':<16} {'lang':<6} variants")
+        print(f"{'bench':<16} {'lang':<6} {'toolchain':<18} variants")
         for case in cases().values():
-            for lang in LANGS:
-                names = " ".join(impl.variant for impl in selected_variants(lang, case))
+            for target in targets:
+                names = " ".join(impl.variant for impl in selected_variants(target.lang, case))
                 if names:
-                    print(f"{case.id:<16} {lang:<6} {names}")
+                    print(f"{case.id:<16} {target.lang:<6} {target.toolchain or '-':<18} {names}")
     return 0
 
 
@@ -223,12 +269,11 @@ def cmd_gen(args) -> int:
 
 
 def cmd_setup(args) -> int:
-    for lang in args.lang:
-        source_language, adapter = ADAPTERS[lang]
+    for target in select_targets(args.lang, args.toolchain):
         try:
-            adapter.setup(ROOT / "languages" / source_language / "support")
+            target.call("setup", ROOT / "languages" / target.lang / "support")
         except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
-            print(f"setup {lang} failed: {exc}", file=sys.stderr)
+            print(f"setup {target.directory} failed: {exc}", file=sys.stderr)
             return 1
     return 0
 
@@ -247,15 +292,16 @@ def cmd_disasm(args) -> int:
     tree = BuildTree(args.build_root)
     tree.workspace.prepare(cases().values())
     for case, implementations in selected:
-        for lang, impl in implementations:
-            label = f"{case.id}/{lang}[{impl.variant}]"
-            dest = args.out / case.id / f"{lang}-{impl.variant}.asm"
+        for target, impl in implementations:
+            label = f"{case.id}/{target.directory}[{impl.variant}]"
+            name = "-".join(target.directory.parts)
+            dest = args.out / case.id / f"{name}-{impl.variant}.asm"
             try:
-                build(tree, case, lang, impl)
-                if lang == "julia":
+                build(tree, case, target, impl)
+                if target.lang == "julia":
                     tree.workspace.fixtures(case)
-                text = ADAPTERS[lang].module.disasm(
-                    tree.workspace.output, tree.compiled, case.id, impl.variant, args.full
+                text = target.call(
+                    "disasm", tree.workspace.output, tree.compiled, case.id, impl.variant, args.full
                 )
                 if not text.strip():
                     raise BenchError("empty disassembly")
@@ -264,18 +310,18 @@ def cmd_disasm(args) -> int:
                     text += "\n"
                 dest.write_text(text)
             except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
-                rows.append((case.id, lang, impl.variant, "error", ""))
+                rows.append((case.id, target, impl.variant, "error", ""))
                 details.append(f"{label}: {exc}")
                 failures += 1
                 continue
 
-            rows.append((case.id, lang, impl.variant, "ok", display_path(dest)))
+            rows.append((case.id, target, impl.variant, "ok", display_path(dest)))
 
     print()
-    print(f"{'bench':<16} {'lang':<6} {'variant':<18} {'status':<8} path")
-    for bench, lang, variant, status, path in rows:
+    print(f"{'bench':<16} {'lang':<6} {'toolchain':<18} {'variant':<18} {'status':<8} path")
+    for bench, target, variant, status, path in rows:
         print(
-            f"{bench:<16} {lang:<6} {variant:<18} "
+            f"{bench:<16} {target.lang:<6} {target.toolchain or '-':<18} {variant:<18} "
             f"{status:<8} {path}"
         )
     for detail in details:
@@ -321,14 +367,15 @@ def cmd_run(args) -> int:
 
     print()
     print(
-        f"{'bench':<16} {'lang':<10} {'variant':<18} {'status':<8} "
+        f"{'bench':<16} {'lang':<6} {'toolchain':<18} {'variant':<18} {'status':<8} "
         f"{'iters':>12} {'ns/iter':>12}"
     )
     for row in rows:
         iters_text = "-" if row["iters"] is None else str(row["iters"])
         ns_text = "-" if row["ns_per_iter"] is None else f"{row['ns_per_iter']:.1f}"
         print(
-            f"{row['bench']:<16} {row['lang']:<10} {row['variant']:<18} "
+            f"{row['bench']:<16} {row['lang']:<6} {row['toolchain'] or '-':<18} "
+            f"{row['variant']:<18} "
             f"{row['status']:<8} {iters_text:>12} {ns_text:>12}"
         )
     for detail in details:
@@ -357,11 +404,20 @@ def add_build_root(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_target_options(parser: argparse.ArgumentParser, default_langs=LANGS) -> None:
+    parser.add_argument("--lang", nargs="+", choices=LANGS, default=default_langs, metavar="LANG")
+    parser.add_argument(
+        "--toolchain", nargs="+", metavar="NAME",
+        help="select toolchains for the chosen languages (see list)",
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("list", help="list benchmarks and implemented languages")
+    p = sub.add_parser("list", help="list benchmarks, languages, and toolchains")
+    add_target_options(p)
     p.add_argument("--json", action="store_true", help="print the case catalog as JSON")
     p.set_defaults(func=cmd_list)
 
@@ -372,13 +428,7 @@ def main() -> int:
     ):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("benches", nargs="*", metavar="BENCH")
-        p.add_argument(
-            "--lang",
-            nargs="+",
-            choices=LANGS,
-            default=list(LANGS),
-            metavar="LANG",
-        )
+        add_target_options(p)
         if name in ("build", "run"):
             add_build_root(p)
             p.add_argument(
@@ -416,14 +466,7 @@ def main() -> int:
         p.set_defaults(func=func)
 
     p = sub.add_parser("clean", help="remove build outputs")
-    p.add_argument(
-        "--lang",
-        nargs="+",
-        choices=LANGS,
-        default=None,
-        metavar="LANG",
-        help="remove only these language build directories",
-    )
+    add_target_options(p, default_langs=None)
     p.set_defaults(func=cmd_clean)
 
     p = sub.add_parser("gen", help="materialize sources and fixtures in the build workspace")
@@ -433,13 +476,7 @@ def main() -> int:
     p = sub.add_parser("disasm", help="build and dump benchmark machine code")
     add_build_root(p)
     p.add_argument("benches", nargs="*", metavar="BENCH")
-    p.add_argument(
-        "--lang",
-        nargs="+",
-        choices=LANGS,
-        default=list(LANGS),
-        metavar="LANG",
-    )
+    add_target_options(p)
     p.add_argument(
         "--variant",
         nargs="+",

@@ -20,7 +20,7 @@ entry points.
 ```sh
 ./bench.py run shapes4
 ./bench.py disasm shapes4
-./bench.py disasm shapes4 --lang ppc_llvm
+./bench.py disasm shapes4 --lang ppc --toolchain ppchibicc-llvm
 ```
 
 Dumps are written to `build/disasm/shapes4/`, one file per variant. Toolchains
@@ -38,7 +38,7 @@ used to generate this report snapshot:
 
 Addresses and compiler versions describe this snapshot, not necessarily the
 host reading this file. Regenerate with `./bench.py disasm shapes4` and
-`./bench.py disasm shapes4 --lang ppc_llvm` to refresh them.
+`./bench.py disasm shapes4 --lang ppc --toolchain ppchibicc-llvm` to refresh them.
 
 ## Summary
 

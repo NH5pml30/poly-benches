@@ -118,7 +118,8 @@ produced it. Use `go build -gcflags=-m` to inspect inlining.
 
 ## PPC
 
-`.ppc` files are compiled as C. The adapter uses `ppchibicc` by default:
+`.ppc` files are compiled as C. The `ppc` language has three toolchains:
+`ppchibicc-native` (the default), `ppchibicc-llvm`, and `ppclang`.
 
 ```sh
 ./bench.py run shapes3 --lang ppc
@@ -133,26 +134,27 @@ Compiler resolution order:
 The same sources can be built through ppchibicc's LLVM backend:
 
 ```sh
-./bench.py run shapes3 --lang ppc_llvm
-./bench.py disasm shapes4 --lang ppc_llvm
+./bench.py run shapes3 --lang ppc --toolchain ppchibicc-llvm
+./bench.py disasm shapes4 --lang ppc --toolchain ppchibicc-llvm
 ```
 
-`ppc_llvm` uses `--backend=llvm -O3`; it finds `opt`/`llc` from
+`ppchibicc-llvm` uses `--backend=llvm -O3`; it finds `opt`/`llc` from
 `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
 versioned tools such as `opt-21`/`llc-21`. The catalogue IR uses opaque
 pointers, so LLVM 14 and older are rejected; the current sources are verified
 with LLVM 23.1.6.
 
-The `shapes3` benchmark is a real PPC polymorphic program, not a C switch. It
-declares a generalization and generalized functions, then supplies one
-specialization handler per shape:
+The open `case` variant of `shapes3` declares a generalization and adds its
+specializations with syntax shared by ppchibicc and forked Clang. It
+then supplies a handler for each shape:
 
 ```c
-typedef struct Shape {} case {
+typedef struct Shape {} case {} Shape;
+struct Shape + {
     struct Rect rect;
     struct Circle circle;
     struct Tri trian;
-} Shape;
+};
 
 int ShapeArea<struct Shape *s>() { return 0; }
 int ShapeArea<Shape.rect *s>() { return s->rect.w * s->rect.h; }
@@ -166,10 +168,32 @@ both `case` and `union`; its `const` point appends `const` to the generalization
 catalog available to the LLVM backend's default `switch` dispatch. Native
 `auto` still uses the runtime table.
 
-Both backends use `languages/ppc/support/CMakeLists.txt`, which builds `.ppc` sources
-as GNU C17 with `-xc`. The runner keeps their build directories separate
-and enables `POLYBENCH_PPC_LLVM` for `ppc_llvm`. CMake invokes ppchibicc for
-compilation and linking; the driver runs the LLVM tools when selected.
+All PPC toolchains use `languages/ppc/support/CMakeLists.txt`, which builds
+`.ppc` sources as GNU C17 with `-xc`. Each has a separate build directory.
+For `ppchibicc-llvm`, CMake invokes ppchibicc, which invokes the LLVM tools.
+
+### Forked Clang
+
+From the checkout directory that contains both `llvm-project` and
+`poly-benches`, build the fork's Clang and LLD (X86 example):
+
+```sh
+cmake -S llvm-project/llvm -B llvm-project/build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DLLVM_TARGETS_TO_BUILD=X86 \
+    -DLLVM_ENABLE_PROJECTS='clang;lld'
+cmake --build llvm-project/build --target clang lld
+
+cd poly-benches
+./bench.py run shapes3 --lang ppc --toolchain ppclang \
+    --variant '*constness_open_scheme_case' '*scheme_c-*'
+```
+
+`ppclang` defaults to the sibling `llvm-project/build/bin/clang` and the
+`ld.lld` next to it. Set `PPC_CLANG` and, if needed, `PPC_CLANG_LLD` to use
+another build of the fork. Every PPC toolchain is offered the same variants.
+The plain-C ports and `case/open` build with `ppclang`. The current fork
+rejects the const and fixed-storage `union` shapes sources; without a
+matching `--variant` filter, those are normal build errors.
 
 ## CPU frequency setup
 
@@ -210,8 +234,8 @@ python3 -m pip install -r requirements.txt
 - Go: `go mod download`
 - Rust: `cargo fetch`
 - Julia: `Pkg.instantiate()`
-- C/C++/PPC: no-op
-- PPC LLVM: `opt` and `llc` (or `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`)
+- C/C++/ppchibicc: no-op
+- `ppclang`: checks that the fork's Clang and LLD executables are present
 
 Graph generation additionally needs `matplotlib`:
 
@@ -226,6 +250,7 @@ with the normal ecosystem commands and commit the lockfiles.
 
 ```sh
 ./bench.py list
+./bench.py list --lang ppc --toolchain ppclang
 ./bench.py list --json
 ./bench.py gen shapes
 ./bench.py setup --lang go rust julia
@@ -259,17 +284,21 @@ are still needed at measurement time.
 Once measurement starts, `run` continues past individual measurement
 failures and exits non-zero if any failed. Languages with no implementation
 for a case are skipped. `--variant` matches catalog IDs by glob; use `list`
-to see the IDs. `--json` includes the merged axes of each result so reports
-can group results without parsing names.
+to see the IDs. The catalog and run JSON report `lang`, `toolchain`, and
+`variant` separately; languages without selectable toolchains use `null`.
+Results also include the merged axes.
 
-`clean` removes the build tree. With `--lang`, it removes only that language's
-build directory.
+`--toolchain` accepts one or more names. For a mixed-language selection it
+only overrides the defaults of selected languages that register those names.
+`clean` removes the build tree; `clean --lang ppc` removes all PPC toolchain
+builds, and `clean --lang ppc --toolchain ppclang` removes only that toolchain.
 
 `compare_c_cpp_same_tu.py` builds both compiler selections before measuring
 either. It uses `CC`/`CXX` with separate roots under `build/comparisons/gcc`
 and `build/comparisons/clang`. `compare_n_of_alternatives.py` uses one
-build-then-measure run in the Clang root. Neither script clears the build
-caches between runs. Both accept `--repeats N` and plot the median.
+build-then-measure run in the Clang root, using `ppchibicc-llvm` for PPC.
+Neither script clears the build caches between runs. Both accept
+`--repeats N` and plot the median.
 
 ## Disassembly dumps
 
@@ -280,8 +309,9 @@ caches between runs. Both accept `--repeats N` and plot the median.
 ```
 
 `disasm` builds each selected implementation, then writes machine code to
-`build/disasm/<bench>/<lang>-<variant>.asm` (`--out` changes the root). It
-prints a status/path table and exits non-zero if any dump failed.
+`build/disasm/<bench>/<lang>-<variant>.asm`, or `<lang>-<toolchain>-<variant>.asm`
+for languages with selectable toolchains (`--out` changes the root). It
+exits non-zero if any dump failed.
 
 Native benchmarks (C, C++, PPC, Rust) are dumped from the linked executable,
 restricted to symbols defined by the benchmark target. Only benchmark-owned
@@ -319,9 +349,10 @@ def disasm(root, out, bench, variant, full=False): ...  # returns text
 The runner discovers packages automatically and adds them to `--lang`.
 `setup` receives `languages/<name>/support/`, which also contains the files
 staged into the generated project. `build`, `command`, and `disasm` receive
-the generated workspace as `root`. A package can expose additional profiles
-by mapping their CLI names to relative module names in `PROFILES`, as PPC
-does for `ppc_llvm`.
+the generated workspace as `root`. A package with selectable toolchains
+exports `TOOLCHAINS` and `DEFAULT_TOOLCHAIN`. The runner reads the registered
+names and passes the selected name as a `toolchain` keyword to these hooks;
+the language adapter resolves and invokes the compiler.
 
 ## Adding a benchmark
 
@@ -374,8 +405,9 @@ can instead define `cases(suite_dir)` yielding `Case` objects from
 
 ## Historical execution report
 
-This snapshot predates the coordinate-based variant IDs and the fixed
-120-object workload. Do not compare its timings directly to current runs.
+This snapshot predates the coordinate-based variant IDs, the fixed
+120-object workload, and the separate toolchain field. Do not compare its
+timings directly to current runs.
 
 ```
 bench            lang       variant            status          iters      ns/iter
