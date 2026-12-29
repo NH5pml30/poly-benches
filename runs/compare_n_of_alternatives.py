@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Plot ns/iter against the number of alternatives across implementations.
 
-One image is written per language, containing all of that language's variants.
-C, C++, and PPC/LLVM show the ``same`` and ``split`` arrangements; Go, Rust,
-and Julia show ``inline`` and ``noinline``.
+One image is written per language and toolchain. C, C++, and PPC show the
+``same`` and ``split`` arrangements; Go, Rust, and Julia show ``inline`` and
+``noinline``.
 
 Two combined images are written. One overlays the split/noinline variants:
 C ``switch``, C++ ``variant``/``virtual``, the ``open`` PPC/LLVM ``case`` and
-``union`` variants, and the noinline variants of Go, Rust, and Julia. The
-other overlays the same/inline variants of the same schemes.
+``union`` variants, the optional PPC/Clang ``case/open`` variant, and the
+noinline variants of Go, Rust, and Julia. The other overlays the same/inline
+variants of the same schemes.
 
 Pass ``--results PATH`` to render an existing results JSON without running or
 rebuilding the benchmarks.
@@ -16,15 +17,18 @@ rebuilding the benchmarks.
 Per-language graphs color each scheme (separately for PPC/LLVM ``open`` and
 ``const``), draw inlinable lines (``same`` or ``inline``) dashed and opaque
 lines (``split`` or ``noinline``) solid, and give each case a distinct marker
-shape. Markers are
-shown only when a graph has more than three series. Any graph whose maximum
+shape. Markers are shown on single-point series and on graphs with more
+than three series. Any graph whose maximum
 ns/iter exceeds 100 uses a logarithmic y-axis, labeled as such with plain tick
 values including intermediate values.
 
 C and C++ are built with Clang (``CC=clang``, ``CXX=clang++``); their labels
-show the compiler. PPC uses ``ppchibicc-llvm`` and excludes the plain-C
-``c-switch`` and ``c-vtable`` ports. One benchmark run builds all
-configurations in the reusable Clang comparison directory before measuring.
+show the compiler. ``--toolchain`` selects one or both PPC toolchains without
+changing the other baselines. Live runs default to ``ppchibicc-llvm`` and
+exclude the plain-C ``c-switch`` and ``c-vtable`` ports. ``ppclang`` runs
+only ``case/open``. By default replay plots the toolchains in the saved data.
+All configurations build in the reusable Clang comparison directory before
+any measurement starts.
 """
 
 from __future__ import annotations
@@ -38,7 +42,6 @@ import sys
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
-from typing import NamedTuple
 
 import matplotlib
 
@@ -53,23 +56,20 @@ else:
 
 DEFAULT_OUT = ROOT / "artifacts" / "graphs" / Path(__file__).stem
 
-LANG_TITLES = {
-    "c": "C",
-    "cpp": "C++",
-    "ppc": "PPC/LLVM",
-    "rust": "Rust",
-    "go": "Go",
-    "julia": "Julia",
-}
+PPC_LLVM = ("ppc", "ppchibicc-llvm")
+PPC_CLANG = ("ppc", "ppclang")
+PPC_TOOLCHAINS = (PPC_LLVM[1], PPC_CLANG[1])
 
-# One color per language; markers distinguish the individual cases.
-LANG_COLORS = {
-    "c": "#1f77b4",
-    "cpp": "#ff7f0e",
-    "ppc": "#2ca02c",
-    "rust": "#d62728",
-    "go": "#9467bd",
-    "julia": "#8c564b",
+# Title, filename stem, and combined-chart color per language/toolchain.
+# Markers distinguish the individual cases.
+PLOT_TARGETS = {
+    ("c", None): ("C", "c", "#1f77b4"),
+    ("cpp", None): ("C++", "cpp", "#ff7f0e"),
+    PPC_LLVM: ("PPC/LLVM", "ppc-llvm", "#2ca02c"),
+    ("rust", None): ("Rust", "rust", "#d62728"),
+    ("go", None): ("Go", "go", "#9467bd"),
+    ("julia", None): ("Julia", "julia", "#8c564b"),
+    PPC_CLANG: ("PPC/Clang", "ppc-clang", "#17becf"),
 }
 CASE_COLORS = plt.get_cmap("tab10").colors
 LOG_SUBS = (1.0, 2.0, 5.0)
@@ -87,22 +87,22 @@ def find_compiler(name: str) -> str:
 
 
 CLANG_TOOLS = {"c": ("CC", "clang"), "cpp": ("CXX", "clang++")}
-PLOT_TOOLCHAINS = {"ppc": "ppchibicc-llvm"}
 
-# Combined images restrict these languages to a curated set of schemes.
+# Combined images restrict these targets to a curated set of schemes.
 COMBINED_SCHEMES = {
-    "c": {"switch"},
-    "cpp": {"variant", "virtual"},
-    "ppc": {"case", "union"},
+    ("c", None): {"switch"},
+    ("cpp", None): {"variant", "virtual"},
+    PPC_LLVM: {"case", "union"},
+    PPC_CLANG: {"case"},
 }
 
 
-class Case(NamedTuple):
-    lang: str
-    variant: str
-    scheme: str
-    arrangement: str
-    constness: str | None
+class Case(Implementation):
+    __slots__ = ()
+
+    @property
+    def target(self) -> tuple[str, str | None]:
+        return self.lang, self.toolchain
 
     @property
     def scheme_label(self) -> str:
@@ -110,24 +110,34 @@ class Case(NamedTuple):
 
     @property
     def label(self) -> str:
-        label = f"{LANG_TITLES[self.lang]} {self.scheme_label}-{self.arrangement}"
+        title, _, _ = PLOT_TARGETS[self.target]
+        label = f"{title} {self.scheme_label}-{self.arrangement}"
         return f"{label} (Clang)" if self.lang in CLANG_TOOLS else label
 
 
-def build_cases(implementations: list[Implementation]) -> list[Case]:
-    return [
-        Case(impl.lang, impl.variant, impl.scheme, impl.arrangement, impl.constness)
-        for lang in LANG_TITLES
-        for impl in implementations
-        if impl.lang == lang and impl.toolchain == PLOT_TOOLCHAINS.get(lang)
-        and not (lang == "ppc" and impl.scheme in {"c-switch", "c-vtable"})
-    ]
+def build_cases(implementations: list[Implementation], ppc_toolchains: set[str]) -> list[Case]:
+    cases = []
+    for target in PLOT_TARGETS:
+        if target[0] == "ppc" and target[1] not in ppc_toolchains:
+            continue
+        for impl in implementations:
+            if (impl.lang, impl.toolchain) != target:
+                continue
+            if target == PPC_LLVM and impl.scheme in {"c-switch", "c-vtable"}:
+                continue
+            if target == PPC_CLANG and (
+                (impl.scheme, impl.constness) != ("case", "open")
+                or impl.arrangement not in {"same", "split"}
+            ):
+                continue
+            cases.append(Case(*impl))
+    return cases
 
 
 def combined_cases(cases: list[Case], arrangements: set[str]) -> list[Case]:
     selected = []
     for case in cases:
-        schemes = COMBINED_SCHEMES.get(case.lang)
+        schemes = COMBINED_SCHEMES.get(case.target)
         if (
             case.arrangement in arrangements
             and (schemes is None or case.scheme in schemes)
@@ -140,50 +150,63 @@ def combined_cases(cases: list[Case], arrangements: set[str]) -> list[Case]:
 def run_benchmarks(
     benches: Iterable[str], cases: list[Case], target_ms: int, repeats: int
 ) -> list[dict]:
-    langs = sorted({case.lang for case in cases})
-    variants = sorted({case.variant for case in cases})
-    toolchains = [PLOT_TOOLCHAINS[lang] for lang in langs if lang in PLOT_TOOLCHAINS]
     env = dict(os.environ)
     for lang, (variable, tool) in CLANG_TOOLS.items():
-        if lang in langs:
+        if any(case.lang == lang for case in cases):
             env[variable] = find_compiler(tool)
 
+    base = ["--build-root", str(ROOT / "build" / "comparisons" / "clang"), *benches]
+    selections = []
+    # The CLI applies every variant pattern to every selected toolchain.
+    for fork in (False, True):
+        group = [case for case in cases if (case.target == PPC_CLANG) == fork]
+        if not group:
+            continue
+        targets = {case.target for case in group}
+        langs = sorted({lang for lang, _ in targets})
+        toolchains = sorted({name for _, name in targets if name is not None})
+        variants = sorted({case.variant for case in group})
+        selections.append([
+            *base,
+            "--lang",
+            *langs,
+            *(("--toolchain", *toolchains) if toolchains else ()),
+            "--variant",
+            *variants,
+        ])
+
+    for selection in selections:
+        subprocess.run([str(BENCH), "build", *selection], cwd=ROOT, env=env, check=True)
+
+    rows = []
     with tempfile.TemporaryDirectory() as tmp:
-        results_path = Path(tmp) / "results.json"
-        subprocess.run(
-            [
-                str(BENCH),
-                "run",
-                "--build-root",
-                str(ROOT / "build" / "comparisons" / "clang"),
-                *benches,
-                "--lang",
-                *langs,
-                *(("--toolchain", *toolchains) if toolchains else ()),
-                "--variant",
-                *variants,
-                "--target-ms",
-                str(target_ms),
-                "--repeats",
-                str(repeats),
-                "--json",
-                str(results_path),
-            ],
-            cwd=ROOT,
-            env=env,
-            check=True,
-        )
-        return load_results(results_path)
-
-
-def plain_tick(value: float, _position: int) -> str:
-    return f"{value:.0f}" if value >= 1 else f"{value:g}"
+        for index, selection in enumerate(selections):
+            results_path = Path(tmp) / f"{index}.json"
+            subprocess.run(
+                [
+                    str(BENCH),
+                    "run",
+                    "--no-build",
+                    *selection,
+                    "--target-ms",
+                    str(target_ms),
+                    "--repeats",
+                    str(repeats),
+                    "--json",
+                    str(results_path),
+                ],
+                cwd=ROOT,
+                env=env,
+                check=True,
+            )
+            rows.extend(load_results(results_path))
+    return rows
 
 
 def plot_cases(
     title: str,
     cases: list[Case],
-    values: dict[tuple[str, str, str], float],
+    values: dict[tuple[tuple[str, str | None], str, str], float],
     alternatives: dict[str, int],
     path: Path,
     color_by_scheme: bool = False,
@@ -193,13 +216,13 @@ def plot_cases(
     series = []
     skipped = []
     for case in cases:
-        points = sorted(
-            (
-                (count, values[(case.lang, bench, case.variant)])
-                for bench, count in alternatives.items()
-                if (case.lang, bench, case.variant) in values
-            )
-        )
+        points = []
+        target = case.target
+        for bench, count in alternatives.items():
+            value = values.get((target, bench, case.variant))
+            if value is not None:
+                points.append((count, value))
+        points.sort()
         if points:
             series.append((case, points))
         else:
@@ -230,14 +253,14 @@ def plot_cases(
         color = (
             scheme_colors[case.scheme_label]
             if color_by_scheme
-            else LANG_COLORS[case.lang]
+            else PLOT_TARGETS[case.target][2]
         )
         ax.plot(
             [x for x, _ in points],
             [y for _, y in points],
             label=case.label,
             color=color,
-            marker=MARKERS[index % len(MARKERS)] if show_markers else None,
+            marker=MARKERS[index % len(MARKERS)] if show_markers or len(points) == 1 else None,
             linestyle=(
                 "-"
                 if solid_lines
@@ -261,7 +284,9 @@ def plot_cases(
         ax.yaxis.set_major_locator(
             mticker.LogLocator(base=10, subs=LOG_SUBS, numticks=100)
         )
-        ax.yaxis.set_major_formatter(mticker.FuncFormatter(plain_tick))
+        formatter = mticker.ScalarFormatter(useOffset=False)
+        formatter.set_scientific(False)
+        ax.yaxis.set_major_formatter(formatter)
         ax.yaxis.set_minor_formatter(mticker.NullFormatter())
         ax.grid(True, which="both", alpha=0.3)
     else:
@@ -302,26 +327,39 @@ def main() -> int:
         metavar="PATH",
         help="render an existing results JSON instead of running benchmarks",
     )
+    parser.add_argument(
+        "--toolchain",
+        nargs="+",
+        choices=PPC_TOOLCHAINS,
+        help="PPC toolchains to compare (live default: ppchibicc-llvm; replay default: saved toolchains)",
+    )
     args = parser.parse_args()
     if args.repeats < 1:
         parser.error("--repeats must be at least 1")
 
     alternatives, implementations = load_shapes(args.benches)
-    cases = build_cases(implementations)
+    ppc_toolchains = set(args.toolchain or (PPC_LLVM[1],))
+    rows = None
+    if args.results is not None:
+        rows = load_results(args.results)
+        if any("toolchain" not in row for row in rows):
+            raise SystemExit("saved results lack toolchain metadata; rerun the comparison")
+        if args.toolchain is None:
+            ppc_toolchains = {
+                row["toolchain"] for row in rows
+                if row["lang"] == "ppc" and row["toolchain"] in PPC_TOOLCHAINS
+                and row["bench"] in alternatives
+            }
+
+    cases = build_cases(implementations, ppc_toolchains)
     if not cases:
         raise SystemExit("no plotted implementations for the selected benchmarks")
-
-    rows = (
-        load_results(args.results)
-        if args.results is not None
-        else run_benchmarks(alternatives, cases, args.target_ms, args.repeats)
-    )
-    if args.results is not None and any("toolchain" not in row for row in rows):
-        raise SystemExit("saved results lack toolchain metadata; rerun the comparison")
+    if rows is None:
+        rows = run_benchmarks(alternatives, cases, args.target_ms, args.repeats)
     values = {
-        (row["lang"], row["bench"], row["variant"]): float(row["ns_per_iter"])
+        ((row["lang"], row["toolchain"]), row["bench"], row["variant"]): float(row["ns_per_iter"])
         for row in rows
-        if row["toolchain"] == PLOT_TOOLCHAINS.get(row["lang"])
+        if (row["lang"], row["toolchain"]) in PLOT_TARGETS
         and row["status"] == "ok" and row["ns_per_iter"] is not None
     }
 
@@ -331,16 +369,16 @@ def main() -> int:
             json.dumps(rows, indent=2) + "\n"
         )
 
-    for lang, display in LANG_TITLES.items():
-        language_cases = [case for case in cases if case.lang == lang]
-        if not language_cases:
+    for target, (display, stem, _) in PLOT_TARGETS.items():
+        target_cases = [case for case in cases if case.target == target]
+        if not target_cases:
             continue
         path = plot_cases(
             f"{display}: ns/iter vs number of alternatives",
-            language_cases,
+            target_cases,
             values,
             alternatives,
-            args.out / f"{'ppc-llvm' if lang == 'ppc' else lang}-alternatives.png",
+            args.out / f"{stem}-alternatives.png",
             color_by_scheme=True,
         )
         print(f"wrote {path}")

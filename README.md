@@ -265,15 +265,15 @@ with the normal ecosystem commands and commit the lockfiles.
 ./bench.py clean --lang c cpp
 
 ./runs/compare_c_cpp_same_tu.py shapes3 --target-ms 200 --repeats 5
+./runs/compare_n_of_alternatives.py shapes2 shapes3 --toolchain ppchibicc-llvm ppclang
 ```
 
 `compare_c_cpp_same_tu.py` also writes
 `artifacts/graphs/compare_c_cpp_same_tu/c-compiler-alternatives.png`,
 `artifacts/graphs/compare_c_cpp_same_tu/cpp-compiler-alternatives.png`, and
 `artifacts/graphs/compare_c_cpp_same_tu/results.json`. Each PNG has one
-subplot per same-TU variant; every subplot compares GCC and Clang across the
-number of alternatives. It needs `matplotlib`; the rest of the runner does
-not.
+subplot per same-TU variant comparing GCC and Clang across the number of
+alternatives. The comparison scripts need `matplotlib`; the runner does not.
 
 `run --no-build` uses the commands and fixtures prepared by `build` in the
 same `--build-root` (default: `build/`). It does not regenerate sources or
@@ -293,12 +293,14 @@ only overrides the defaults of selected languages that register those names.
 `clean` removes the build tree; `clean --lang ppc` removes all PPC toolchain
 builds, and `clean --lang ppc --toolchain ppclang` removes only that toolchain.
 
-`compare_c_cpp_same_tu.py` builds both compiler selections before measuring
-either. It uses `CC`/`CXX` with separate roots under `build/comparisons/gcc`
-and `build/comparisons/clang`. `compare_n_of_alternatives.py` uses one
-build-then-measure run in the Clang root, using `ppchibicc-llvm` for PPC.
-Neither script clears the build caches between runs. Both accept
-`--repeats N` and plot the median.
+Both comparison scripts build every selection before measuring, reuse their
+build caches, and accept `--repeats N` to plot the median.
+`compare_n_of_alternatives.py --toolchain` selects either or both PPC
+toolchains without changing the other language baselines. Live runs default
+to `ppchibicc-llvm`. Selecting `ppclang` plots PPC `case/open` in both same
+and split layouts, in `ppc-clang-alternatives.png` and the combined graphs.
+`--results` replay defaults to the PPC toolchains in the saved data and
+does not require any compiler.
 
 ## Disassembly dumps
 
