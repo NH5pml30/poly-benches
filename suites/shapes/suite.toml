@@ -87,7 +87,7 @@ axes = { scheme = ["c-switch", "c-vtable"], arrangement = "split" }
 
 [[implementations]]
 language = "ppc"
-axes = { scheme = ["case", "case-const", "union", "union-const"], arrangement = "same" }
+axes = { scheme = ["case", "union"], arrangement = "same", constness = ["open", "const"] }
 [implementations.files]
 "shapes.h" = "c/shapes.h.j2"
 "shape.h" = "ppc/shape.h.j2"
@@ -96,7 +96,7 @@ axes = { scheme = ["case", "case-const", "union", "union-const"], arrangement = 
 
 [[implementations]]
 language = "ppc"
-axes = { scheme = ["case", "case-const", "union", "union-const"], arrangement = "split" }
+axes = { scheme = ["case", "union"], arrangement = "split", constness = ["open", "const"] }
 [implementations.files]
 "shapes.h" = "c/shapes.h.j2"
 "shape.h" = "ppc/shape.h.j2"

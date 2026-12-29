@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ._util import sh, sh_output
+from .._util import sh, sh_output
 
 
 def setup(support: Path) -> None:
-    sh(["go", "mod", "download"], cwd=support / "go")
+    sh(["go", "mod", "download"], cwd=support)
 
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:

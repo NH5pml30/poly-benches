@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ._disasm import rust_disasm
-from ._util import sh
+from .._disasm import rust_disasm
+from .._util import sh
 
 
 def setup(support: Path) -> None:
-    sh(["cargo", "fetch"], cwd=support / "rust")
+    sh(["cargo", "fetch"], cwd=support)
 
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:

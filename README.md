@@ -7,10 +7,10 @@ Minimal cross-language harness for polymorphism benchmarks.
 ```text
 bench.py                    catalog and benchmark CLI
 runner.py                   measures prepared commands and checks the protocol
-benchgen/                   case catalog, renderer, and shared Jinja timing code
+benchgen/                   case catalog and workspace renderer
 suites/shapes/              TOML matrix, named shapes workload, and source templates
-languages/                  per-language build/run adapters
-support/                    native project manifests, CMake files, and helpers
+languages/<name>/           build adapter, timing template, and project support files
+languages/common/support/   shared C/C++/PPC benchmark header
 scripts/cpu-setup.sh        root-only CPU max-frequency setup
 
 build/workspace/benchmarks/ generated source projects
@@ -57,19 +57,27 @@ per-iteration value; the runner checks it for every invocation.
 
 ## Runner lifecycle
 
-For each benchmark/language/variant:
+`run` builds all selected variants and stages their fixtures before starting
+any calibration or measurement. A build or preparation failure stops the run
+before any benchmarks execute.
 
-1. build;
-2. calibrate with pilot runs until internal time reaches at least 10 ms;
-3. compute the iteration count for `--target-ms` (default 1000 ms);
-4. one discarded warmup run with that count;
-5. one measurement run;
-6. verify stdout and `BENCH_NS`, report ns/iter.
+For each prepared variant, the runner:
+
+1. calibrates with pilot runs until internal time reaches at least 10 ms;
+2. computes the iteration count for `--target-ms` (default 1000 ms);
+3. runs one discarded warmup with that count;
+4. takes `--repeats N` measurements (default 1), each in a fresh process
+   with the same iteration count, and reports the median ns/iter.
+
+Every invocation checks stdout and `BENCH_NS`. With more than one sample,
+`--json` also includes each sample in `samples_ns_per_iter`, in run order.
+The target duration applies to each sample, not the sum.
 
 Calibration caps at `MAX_ITERS = 100_000_000`; if the cap is reached, the
 runner reports that the target duration was not reached.
 
-A separate process cannot warm Julia's JIT. Julia does its warmup in-process.
+The build phase stages Julia sources but does not compile them ahead of time.
+Julia warms up its JIT in each benchmark process before the timed loop.
 
 ## Per-language execution
 
@@ -78,7 +86,7 @@ A separate process cannot warm Julia's JIT. Julia does its warmup in-process.
 | C | generated measurement block | 1 |
 | PPC | generated C measurement block | 1 |
 | C++ | generated measurement block | 1 |
-| PPC (LLVM) | ppchibicc `--backend=llvm -O2` | 1 |
+| PPC (LLVM) | ppchibicc `--backend=llvm -O3` | 1 |
 | Rust | generated measurement block | 1 |
 | Julia | generated measurement block | 2 |
 | Go | generated manual loop | 1 |
@@ -129,7 +137,7 @@ The same sources can be built through ppchibicc's LLVM backend:
 ./bench.py disasm shapes4 --lang ppc_llvm
 ```
 
-`ppc_llvm` uses `--backend=llvm -O2`; it finds `opt`/`llc` from
+`ppc_llvm` uses `--backend=llvm -O3`; it finds `opt`/`llc` from
 `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
 versioned tools such as `opt-21`/`llc-21`. The catalogue IR uses opaque
 pointers, so LLVM 14 and older are rejected; the current sources are verified
@@ -151,16 +159,17 @@ int ShapeArea<Shape.rect *s>() { return s->rect.w * s->rect.h; }
 ```
 
 Objects are created with `create_spec(Shape.rect)` etc.; the timed loop calls
-`ShapeArea<shapes[i]>()`, so every iteration pays the PPC runtime dispatch.
-`ShapeName` uses the same mechanism outside the timed loop. The generated
-`case-const`/`union-const` variants append `const` to that generalization
-(`} const Shape;`), which closes the family and makes ppchibicc's closed-family
-catalog available (used by the LLVM backend's default `switch` dispatch; native
-`auto` still uses the runtime table).
+`ShapeArea<shapes[i]>()` for each of the 120 input objects. `ShapeName` uses
+the same mechanism outside the timed loop. The `constness` axis applies to
+both `case` and `union`; its `const` point appends `const` to the generalization
+(`} const Shape;`). This closes the family and makes ppchibicc's closed-family
+catalog available to the LLVM backend's default `switch` dispatch. Native
+`auto` still uses the runtime table.
 
-`benchmarks/ppc/CMakeLists.txt` builds with GNU C17. `.ppc` sources are passed to
-`ppchibicc` with `-xc`. The llvm-based compiler is not wired into this adapter
-yet; it will be added as a separate compiler variant.
+Both backends use `languages/ppc/support/CMakeLists.txt`, which builds `.ppc` sources
+as GNU C17 with `-xc`. The runner keeps their build directories separate
+and enables `POLYBENCH_PPC_LLVM` for `ppc_llvm`. CMake invokes ppchibicc for
+compilation and linking; the driver runs the LLVM tools when selected.
 
 ## CPU frequency setup
 
@@ -220,8 +229,9 @@ with the normal ecosystem commands and commit the lockfiles.
 ./bench.py list --json
 ./bench.py gen shapes
 ./bench.py setup --lang go rust julia
-./bench.py build shapes3 --lang c cpp
-./bench.py run shapes3 --lang c cpp --target-ms 50
+./bench.py build shapes3 --lang c cpp --build-root build/my-toolchain
+./bench.py run shapes3 --lang c cpp --build-root build/my-toolchain --no-build \
+    --target-ms 50 --repeats 5
 ./bench.py run --lang c cpp go julia ppc rust
 
 ./bench.py run shapes3 --lang c cpp --variant 'arrangement_same_*' \
@@ -229,7 +239,7 @@ with the normal ecosystem commands and commit the lockfiles.
 ./bench.py clean
 ./bench.py clean --lang c cpp
 
-./runs/compare_c_cpp_same_tu.py shapes3 --target-ms 200
+./runs/compare_c_cpp_same_tu.py shapes3 --target-ms 200 --repeats 5
 ```
 
 `compare_c_cpp_same_tu.py` also writes
@@ -240,19 +250,26 @@ subplot per same-TU variant; every subplot compares GCC and Clang across the
 number of alternatives. It needs `matplotlib`; the rest of the runner does
 not.
 
-`run` continues past per-language/variant failures and exits non-zero if any
-selected implementation failed. Languages with no implementation for a case
-are skipped. `--variant` matches catalog IDs by glob; use `list` to see the
-IDs. `--json` includes the merged axes of each result so reports can group
-results without parsing names. The timing runner only receives commands,
-fixtures, and the expected result.
+`run --no-build` uses the commands and fixtures prepared by `build` in the
+same `--build-root` (default: `build/`). It does not regenerate sources or
+invoke the build tools. Build again after changes you want to measure, and
+use separate roots when changing compilers. Language runtimes such as Julia
+are still needed at measurement time.
+
+Once measurement starts, `run` continues past individual measurement
+failures and exits non-zero if any failed. Languages with no implementation
+for a case are skipped. `--variant` matches catalog IDs by glob; use `list`
+to see the IDs. `--json` includes the merged axes of each result so reports
+can group results without parsing names.
 
 `clean` removes the build tree. With `--lang`, it removes only that language's
 build directory.
 
-The comparison entrypoint exports `CC`/`CXX` and cleans C/C++ between compiler
-runs, so the existing `c`/`cpp` adapters configure CMake with GCC and then
-Clang. No compiler-specific adapters are registered.
+`compare_c_cpp_same_tu.py` builds both compiler selections before measuring
+either. It uses `CC`/`CXX` with separate roots under `build/comparisons/gcc`
+and `build/comparisons/clang`. `compare_n_of_alternatives.py` uses one
+build-then-measure run in the Clang root. Neither script clears the build
+caches between runs. Both accept `--repeats N` and plot the median.
 
 ## Disassembly dumps
 
@@ -290,7 +307,7 @@ timed loops and dispatch sequences for every variant.
 
 ## Adding a language
 
-Add `languages/<name>.py` with:
+Add a `languages/<name>/` package with these functions in `__init__.py`:
 
 ```python
 def setup(support): ...
@@ -299,10 +316,12 @@ def command(root, out, bench, variant): ...
 def disasm(root, out, bench, variant, full=False): ...  # returns text
 ```
 
-The runner discovers adapters automatically and adds them to `--lang`.
-`setup` receives the authored `support/` directory. The catalog supplies the
-variants; `build`, `command`, and `disasm` receive the generated workspace as
-`root`.
+The runner discovers packages automatically and adds them to `--lang`.
+`setup` receives `languages/<name>/support/`, which also contains the files
+staged into the generated project. `build`, `command`, and `disasm` receive
+the generated workspace as `root`. A package can expose additional profiles
+by mapping their CLI names to relative module names in `PROFILES`, as PPC
+does for `ppc_llvm`.
 
 ## Adding a benchmark
 
@@ -324,9 +343,10 @@ alternatives = [2, 3, 4]
 This produces nine workload cases. Axis values are available through `axes`
 in Jinja, for example `axes.alternatives`.
 Put data shared by templates under `[workload]`, accessed as `workload`.
-Jinja also has a `product` helper for Cartesian products. Import the shared
-timing code with `{% import 'shared/timing.j2' as timing %}` and, for example,
-emit the C or PPC loop with `{{ timing.c('iters', 'total_area(shapes, n)') }}`.
+Jinja also has a `product` helper for Cartesian products. Import timing
+macros from the relevant language package. For example, C and PPC use
+`{% import 'languages/c/timing.j2' as timing %}` and emit the timed loop
+with `{{ timing.measure('iters', 'total_area(shapes, n)') }}`.
 
 Use `[[implementations]]` to declare implementation groups. A scalar in the
 local `axes` table fixes that coordinate; an array sweeps it for that group
@@ -354,7 +374,8 @@ can instead define `cases(suite_dir)` yielding `Case` objects from
 
 ## Historical execution report
 
-This snapshot predates the coordinate-based variant IDs.
+This snapshot predates the coordinate-based variant IDs and the fixed
+120-object workload. Do not compare its timings directly to current runs.
 
 ```
 bench            lang       variant            status          iters      ns/iter

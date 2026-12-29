@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from random import Random
+
+
+INPUT_COUNT = 120
 
 
 @dataclass(frozen=True)
@@ -49,14 +53,13 @@ def kinds(count: int) -> tuple[Kind, ...]:
 
 def inputs_and_answers(count: int) -> tuple[str, str, int]:
     selected = kinds(count)
-    rect, circle, tri = SHAPES[:3]
-    rows = [(rect, rect.values), (circle, circle.values), (rect, (5, 6)), (tri, tri.values)]
-    rows = [(kind, values) for kind, values in rows if kind in selected]
-    rows.extend((kind, kind.values) for kind in selected[3:])
+    rows = [selected[i % count] for i in range(INPUT_COUNT)]
+    Random(0).shuffle(rows)
+
     stdin, expected, total = [], [], 0
-    for kind, values in rows:
-        stdin.append(" ".join((kind.tag, *map(str, values))))
-        area = kind.calc(dict(zip(kind.fields, values)))
+    for kind in rows:
+        stdin.append(" ".join((kind.tag, *map(str, kind.values))))
+        area = kind.calc(dict(zip(kind.fields, kind.values)))
         total += area
         expected.append(f"{kind.tag} {area}")
     expected.append(f"total {total}")

@@ -4,7 +4,7 @@
 
 #include "shapes.h"
 
-{% if axes.scheme.startswith('case') %}
+{% if axes.scheme == 'case' %}
 typedef struct Shape {} case {
 {% else %}
 typedef struct Shape {} union sizeof(sizeof({{ kinds[0].typ }})) {
@@ -12,7 +12,7 @@ typedef struct Shape {} union sizeof(sizeof({{ kinds[0].typ }})) {
 {% for k in kinds %}
     struct {{ k.typ }} {{ k.member }};
 {% endfor %}
-} {{ 'const ' if axes.scheme.endswith('-const') else '' }}Shape;
+} {{ 'const ' if axes.constness == 'const' else '' }}Shape;
 
 int ShapeArea<struct Shape *s>();
 const char *ShapeName<struct Shape *s>();

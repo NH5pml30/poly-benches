@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 from benchgen import catalog
@@ -162,7 +163,7 @@ class CatalogTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error + r".*axes=\{'size': 2, 'mode': 'missing'\}"):
                     catalog.load(self.root)
 
-    def test_shapes_manifest_preserves_dispatch_variants_and_reference_fixtures(self):
+    def test_shapes_manifest_renders_dispatch_variants(self):
         root = Path(__file__).resolve().parents[1]
         cases = catalog.load(root)
         self.assertEqual(
@@ -171,29 +172,57 @@ class CatalogTest(unittest.TestCase):
         )
         case = cases["shapes3"]
         self.assertEqual(case.metadata(), {"suite": "shapes", "axes": {"alternatives": 3}})
-        self.assertEqual(case.checksum_per_iter, 60)
-        self.assertEqual(
-            self.workspace.fixtures(case),
-            ("rect 3 4\ncircle 2\nrect 5 6\ntri 3 4\n", "rect 12\ncircle 12\nrect 30\ntri 6\ntotal 60\n"),
-        )
-
         implementations = {
-            (impl.lang, impl.axes["scheme"], impl.axes["arrangement"]): impl
+            (impl.lang, impl.axes["scheme"], impl.axes["arrangement"], impl.axes.get("constness")): impl
             for impl in case.implementations
         }
-        self.assertIn(("go", "iface", "inline"), implementations)
-        self.assertIn(("go", "iface", "noinline"), implementations)
-        for lang, scheme, arrangement, files in (
-            ("cpp", "variant", "same", {"main.cpp", "shapes.h"}),
-            ("cpp", "variant", "split", {"main.cpp", "shapes.h", "shapes.cpp", "shape-area.h", "shape-area.cpp"}),
-            ("ppc", "case", "same", {"main.ppc", "shape.h", "shapes.h", "shape-area.inc"}),
-            ("ppc", "case", "split", {"main.ppc", "shape.h", "shapes.h", "shape-area.ppc"}),
+        self.assertIn(("go", "iface", "inline", None), implementations)
+        self.assertIn(("go", "iface", "noinline", None), implementations)
+
+        def materialize(lang, scheme, arrangement, constness=None):
+            impl = implementations[lang, scheme, arrangement, constness]
+            self.workspace.materialize(case, impl)
+            return self.workspace.output / "benchmarks" / lang / "src" / f"shapes3-{impl.variant}"
+
+        for arrangement, files in (
+            ("same", {"main.cpp", "shapes.h"}),
+            ("split", {"main.cpp", "shapes.h", "shapes.cpp", "shape-area.h", "shape-area.cpp"}),
         ):
-            with self.subTest(lang=lang, scheme=scheme, arrangement=arrangement):
-                impl = implementations[lang, scheme, arrangement]
-                self.workspace.materialize(case, impl)
-                generated = self.workspace.output / "benchmarks" / lang / "src" / f"shapes3-{impl.variant}"
-                self.assertEqual({path.name for path in generated.iterdir()}, files)
+            generated = materialize("cpp", "variant", arrangement)
+            self.assertEqual({path.name for path in generated.iterdir()}, files)
+
+        for arrangement, handler in (("same", "shape-area.inc"), ("split", "shape-area.ppc")):
+            for scheme in ("c-switch", "c-vtable"):
+                self.assertIn(("ppc", scheme, arrangement, None), implementations)
+            for scheme in ("case", "union"):
+                for constness, qualifier in (("open", ""), ("const", "const ")):
+                    with self.subTest(scheme=scheme, arrangement=arrangement, constness=constness):
+                        generated = materialize("ppc", scheme, arrangement, constness)
+                        self.assertEqual(
+                            {path.name for path in generated.iterdir()},
+                            {"main.ppc", "shape.h", "shapes.h", handler},
+                        )
+                        header = (generated / "shape.h").read_text()
+                        self.assertIn(f"typedef struct Shape {{}} {scheme} ", header)
+                        self.assertIn(f"}} {qualifier}Shape;\n", header)
+
+    def test_shapes_workload_has_fixed_cardinality_and_covers_each_kind(self):
+        root = Path(__file__).resolve().parents[1]
+        cases = catalog.load(root)
+        for count in range(2, 11):
+            with self.subTest(alternatives=count):
+                case = cases[f"shapes{count}"]
+                stdin, expected = self.workspace.fixtures(case)
+                tags = [line.split()[0] for line in stdin.splitlines()]
+                answers = [line.split() for line in expected.splitlines()]
+                mix = Counter(tags)
+                self.assertEqual(len(tags), 120)
+                self.assertEqual(len(mix), count)
+                self.assertLessEqual(max(mix.values()) - min(mix.values()), 1)
+                self.assertEqual([tag for tag, _ in answers[:-1]], tags)
+                self.assertEqual(answers[-1], ["total", str(case.checksum_per_iter)])
+                self.assertEqual(sum(int(area) for _, area in answers[:-1]), case.checksum_per_iter)
+        self.assertEqual(cases["shapes3"].checksum_per_iter, 1200)
 
 
 if __name__ == "__main__":

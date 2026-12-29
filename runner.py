@@ -6,6 +6,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
 CALIBRATION_NS = 10_000_000
 MAX_ITERS = 100_000_000
@@ -30,6 +31,7 @@ class Measurement:
     iterations: int
     ns_per_iter: float
     capped: bool
+    samples_ns_per_iter: tuple[float, ...] = ()
 
 
 def _checked_run(job: Job, iters: int) -> int:
@@ -60,7 +62,7 @@ def _checked_run(job: Job, iters: int) -> int:
     return int(ns_text)
 
 
-def measure(job: Job, target_ns: int) -> Measurement:
+def measure(job: Job, target_ns: int, *, repeats: int) -> Measurement:
     n = 1
     while True:
         ns = _checked_run(job, n)
@@ -72,6 +74,9 @@ def measure(job: Job, target_ns: int) -> Measurement:
 
     estimate = target_ns * n // ns
     iters = max(1, min(MAX_ITERS, estimate))
+    capped = estimate > MAX_ITERS
     _checked_run(job, iters)
-    ns = _checked_run(job, iters)
-    return Measurement(iters, ns / iters, estimate > MAX_ITERS)
+    if repeats == 1:
+        return Measurement(iters, _checked_run(job, iters) / iters, capped)
+    samples = tuple(_checked_run(job, iters) / iters for _ in range(repeats))
+    return Measurement(iters, median(samples), capped, samples)

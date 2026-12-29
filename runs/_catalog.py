@@ -16,6 +16,7 @@ class Implementation(NamedTuple):
     variant: str
     scheme: str
     arrangement: str
+    constness: str | None
 
 
 def load_shapes(benches: list[str]) -> tuple[dict[str, int], list[Implementation]]:
@@ -49,6 +50,7 @@ def load_shapes(benches: list[str]) -> tuple[dict[str, int], list[Implementation
             implementation["variant"],
             implementation["axes"]["scheme"],
             implementation["axes"]["arrangement"],
+            implementation["axes"].get("constness"),
         )
         for bench in alternatives
         for implementation in catalog[bench]["implementations"]

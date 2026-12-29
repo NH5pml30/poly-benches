@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from ._util import sh
+from .._util import sh
 
 
 def setup(support: Path) -> None:
@@ -12,7 +12,7 @@ def setup(support: Path) -> None:
         [
             "julia",
             "--startup-file=no",
-            f"--project={support / 'julia'}",
+            f"--project={support}",
             "-e",
             "using Pkg; Pkg.instantiate()",
         ],

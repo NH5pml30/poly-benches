@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Compare GCC and Clang on C/C++ same-TU variants.
 
-The script exports CC/CXX for each compiler, cleans the C/C++ build
-directories, and lets the existing c/cpp adapters configure CMake with that
-compiler. No compiler-specific adapters are involved. Pass ``--results PATH``
-to plot saved results without building or running benchmarks.
+The script exports CC/CXX for each compiler and builds both selections in
+separate, reusable build directories before measuring either compiler.
+Pass ``--results PATH`` to plot saved results without building or running
+benchmarks.
 """
 
 from __future__ import annotations
@@ -63,37 +63,44 @@ def compiler_env(name: str) -> dict[str, str]:
     return {"CC": cc, "CXX": cxx}
 
 
-def run_compiler(
-    name: str, benches: Iterable[str], variants: list[str], target_ms: int
+def run_comparison(
+    benches: Iterable[str], variants: list[str], target_ms: int, repeats: int
 ) -> list[dict]:
-    env = {**os.environ, **compiler_env(name)}
-    subprocess.run(
-        [str(BENCH), "clean", "--lang", *LANG_TITLES],
-        cwd=ROOT,
-        check=True,
-    )
-
-    with tempfile.TemporaryDirectory() as tmp:
-        results_path = Path(tmp) / "results.json"
-        subprocess.run(
-            [
-                str(BENCH),
-                "run",
-                *benches,
-                "--lang",
-                *LANG_TITLES,
-                "--variant",
-                *variants,
-                "--target-ms",
-                str(target_ms),
-                "--json",
-                str(results_path),
-            ],
-            cwd=ROOT,
-            env=env,
-            check=True,
+    selection = [*benches, "--lang", *LANG_TITLES, "--variant", *variants]
+    compilers = [
+        (
+            name,
+            ["--build-root", str(ROOT / "build" / "comparisons" / name), *selection],
+            {**os.environ, **compiler_env(name)},
         )
-        return load_results(results_path)
+        for name in ("gcc", "clang")
+    ]
+    for _, options, env in compilers:
+        subprocess.run([str(BENCH), "build", *options], cwd=ROOT, env=env, check=True)
+
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, options, env in compilers:
+            results_path = Path(tmp) / f"{name}.json"
+            subprocess.run(
+                [
+                    str(BENCH),
+                    "run",
+                    "--no-build",
+                    *options,
+                    "--target-ms",
+                    str(target_ms),
+                    "--repeats",
+                    str(repeats),
+                    "--json",
+                    str(results_path),
+                ],
+                cwd=ROOT,
+                env=env,
+                check=True,
+            )
+            rows.extend({"compiler": name, **row} for row in load_results(results_path))
+    return rows
 
 
 def plot_language(
@@ -164,6 +171,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("benches", nargs="*")
     parser.add_argument("--target-ms", type=int, default=200)
+    parser.add_argument(
+        "--repeats", type=int, default=1, metavar="N",
+        help="timed samples per variant (default: 1)",
+    )
     parser.add_argument("--variant", help="variant ID glob (default: same-TU variants)")
     parser.add_argument(
         "--results",
@@ -178,6 +189,8 @@ def main() -> int:
         metavar="DIR",
     )
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be at least 1")
 
     alternatives, implementations = load_shapes(args.benches)
     selected = [
@@ -197,11 +210,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     if args.results is None:
         variants = sorted({impl.variant for impl in selected})
-        rows = [
-            {"compiler": compiler, **row}
-            for compiler in ("gcc", "clang")
-            for row in run_compiler(compiler, alternatives, variants, args.target_ms)
-        ]
+        rows = run_comparison(alternatives, variants, args.target_ms, args.repeats)
         (args.out / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
     else:
         rows = load_results(args.results)

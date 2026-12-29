@@ -18,9 +18,9 @@ def _area(kind, prefix="", capitalize=False, division="/") -> str:
 
 @lru_cache(maxsize=None)
 def _environment(root: Path) -> Environment:
-    shared = Path(__file__).with_name("templates")
+    languages = Path(__file__).resolve().parents[1] / "languages"
     loader = ChoiceLoader([
-        PrefixLoader({"shared": FileSystemLoader(shared)}),
+        PrefixLoader({"languages": FileSystemLoader(languages)}),
         FileSystemLoader(root),
     ])
     env = Environment(
@@ -75,13 +75,14 @@ class Workspace:
     def prepare(self, cases) -> None:
         """Sync project support files and prune vanished catalog outputs."""
         self._rendered.clear()
-        support = self.root / "support"
         active = set()
-        for source in support.rglob("*"):
-            if source.is_file():
-                relative = Path("benchmarks") / source.relative_to(support)
-                active.add(relative)
-                _write(self.output / relative, source.read_bytes())
+        for support in (self.root / "languages").glob("*/support"):
+            project = Path("benchmarks") / support.parent.name
+            for source in support.rglob("*"):
+                if source.is_file():
+                    relative = project / source.relative_to(support)
+                    active.add(relative)
+                    _write(self.output / relative, source.read_bytes())
         for case in cases:
             active.update(_fixture_paths(case))
             for impl in case.implementations:
@@ -99,6 +100,19 @@ class Workspace:
             _write(self.output / output, data)
             contents.append(data.decode())
         return contents[0], contents[1]
+
+    def prepared_fixtures(self, case: Case) -> tuple[str, str]:
+        stdin, expected = _fixture_paths(case)
+        return (
+            (self.output / stdin).read_text(encoding="utf-8"),
+            (self.output / expected).read_text(encoding="utf-8"),
+        )
+
+    def require_sources(self, case: Case, impl: Implementation) -> None:
+        for output, _ in _outputs(case, impl):
+            path = self.output / output
+            if not path.is_file():
+                raise RuntimeError(f"generated source not found: {path}")
 
     def materialize(self, case: Case, impl: Implementation) -> None:
         key = case.id, impl.lang, impl.variant

@@ -13,6 +13,8 @@ import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
+from types import ModuleType
+from typing import NamedTuple
 
 import languages
 import runner
@@ -23,24 +25,30 @@ from runner import BenchError
 
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
-COMPILED = BUILD / "compiled"
-WORK = Workspace(ROOT, BUILD / "workspace")
 
 TARGET_NS_DEFAULT = 1_000_000_000
 
 
-def load_adapters():
+class Adapter(NamedTuple):
+    source_language: str
+    module: ModuleType
+
+
+def load_adapters() -> dict[str, Adapter]:
     adapters = {}
     for info in pkgutil.iter_modules(languages.__path__):
-        if info.name.startswith("_"):
+        if not info.ispkg or info.name.startswith("_"):
             continue
-        module = importlib.import_module(f"languages.{info.name}")
-        for attr in ("setup", "build", "command", "disasm"):
-            if not hasattr(module, attr):
-                raise RuntimeError(
-                    f"language adapter languages/{info.name}.py is missing {attr}()"
-                )
-        adapters[info.name] = module
+        package = importlib.import_module(f"languages.{info.name}")
+        profiles = getattr(package, "PROFILES", {})
+        for name, profile in ((info.name, ""), *profiles.items()):
+            if name in adapters:
+                raise RuntimeError(f"duplicate language adapter: {name}")
+            module = importlib.import_module(f".{profile}", package.__name__) if profile else package
+            for attr in ("setup", "build", "command", "disasm"):
+                if not hasattr(module, attr):
+                    raise RuntimeError(f"language adapter {module.__name__} is missing {attr}()")
+            adapters[name] = Adapter(info.name, module)
     return dict(sorted(adapters.items()))
 
 
@@ -64,7 +72,7 @@ def pick_benches(names: list[str]) -> list[Case]:
 def selected_variants(
     lang: str, case: Case, patterns: list[str] | None = None
 ):
-    source_lang = "ppc" if lang == "ppc_llvm" else lang
+    source_lang = ADAPTERS[lang].source_language
     for impl in case.implementations:
         if impl.lang == source_lang and (
             not patterns or any(fnmatch.fnmatchcase(impl.variant, pattern) for pattern in patterns)
@@ -72,9 +80,81 @@ def selected_variants(
             yield impl
 
 
-def build(case: Case, lang: str, impl: Implementation) -> None:
-    WORK.materialize(case, impl)
-    ADAPTERS[lang].build(WORK.output, COMPILED, case.id, impl.variant)
+class BuildTree:
+    def __init__(self, path: Path):
+        path = path.resolve()
+        self.compiled = path / "compiled"
+        self.workspace = Workspace(ROOT, path / "workspace")
+
+    def invocation_path(self, case: Case, lang: str, impl: Implementation) -> Path:
+        return self.compiled / lang.replace("_", "-") / "invocations" / case.id / f"{impl.variant}.json"
+
+
+Selection = list[tuple[Case, list[tuple[str, Implementation]]]]
+
+
+def select(args) -> Selection:
+    selected = []
+    for case in pick_benches(args.benches):
+        implementations = [
+            (lang, impl)
+            for lang in args.lang
+            for impl in selected_variants(lang, case, args.variant)
+        ]
+        if implementations:
+            selected.append((case, implementations))
+    if not selected:
+        raise BenchError("no implementations for selected benchmarks/languages")
+    return selected
+
+
+def build(tree: BuildTree, case: Case, lang: str, impl: Implementation) -> None:
+    tree.workspace.materialize(case, impl)
+    ADAPTERS[lang].module.build(tree.workspace.output, tree.compiled, case.id, impl.variant)
+
+
+def build_all(tree: BuildTree, selected: Selection) -> None:
+    tree.workspace.prepare(cases().values())
+    for case, implementations in selected:
+        tree.workspace.fixtures(case)
+        for lang, impl in implementations:
+            path = tree.invocation_path(case, lang, impl)
+            try:
+                path.unlink(missing_ok=True)
+                build(tree, case, lang, impl)
+                command = ADAPTERS[lang].module.command(
+                    tree.workspace.output, tree.compiled, case.id, impl.variant
+                )
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps({
+                    "command": command, "checksum_per_iter": case.checksum_per_iter,
+                }))
+            except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
+                raise BenchError(f"{case.id}/{lang}[{impl.variant}]: build failed: {exc}") from exc
+
+
+def prepared_jobs(tree: BuildTree, selected: Selection):
+    jobs = []
+    rebuild = "run ./bench.py build with the same selection and --build-root"
+    for case, implementations in selected:
+        try:
+            stdin, expected = tree.workspace.prepared_fixtures(case)
+        except OSError as exc:
+            raise BenchError(f"{case.id}: prepared fixtures unavailable: {exc}; {rebuild}") from exc
+        for lang, impl in implementations:
+            label = f"{case.id}/{lang}[{impl.variant}]"
+            try:
+                invocation = json.loads(tree.invocation_path(case, lang, impl).read_text())
+                command = invocation["command"]
+                if shutil.which(command[0]) is None:
+                    raise BenchError(f"benchmark executable not found: {command[0]}")
+                tree.workspace.require_sources(case, impl)
+            except (OSError, ValueError, RuntimeError) as exc:
+                raise BenchError(f"{label}: not prepared: {exc}; {rebuild}") from exc
+            job = runner.Job(command, ROOT, stdin, expected, invocation["checksum_per_iter"])
+            metadata = {"bench": case.id, "suite": case.suite, **implementation_metadata(case, lang, impl)}
+            jobs.append((label, metadata, job))
+    return jobs
 
 
 def implementation_metadata(case: Case, lang: str, impl: Implementation) -> dict:
@@ -93,7 +173,7 @@ def display_path(path: Path) -> str:
 
 def cmd_clean(args) -> int:
     if args.lang:
-        targets = [COMPILED / lang.replace("_", "-") for lang in args.lang]
+        targets = [BUILD / "compiled" / lang.replace("_", "-") for lang in args.lang]
     else:
         targets = [BUILD]
     for target in targets:
@@ -131,20 +211,22 @@ def cmd_gen(args) -> int:
     unknown = set(args.suites) - {case.suite for case in available}
     if unknown:
         raise BenchError(f"unknown suite: {', '.join(sorted(unknown))}")
-    WORK.prepare(available)
+    workspace = Workspace(ROOT, BUILD / "workspace")
+    workspace.prepare(available)
     for case in available:
         if not args.suites or case.suite in args.suites:
-            WORK.fixtures(case)
+            workspace.fixtures(case)
             for impl in case.implementations:
-                WORK.materialize(case, impl)
-    print(f"generated sources and fixtures under {display_path(WORK.output)}")
+                workspace.materialize(case, impl)
+    print(f"generated sources and fixtures under {display_path(workspace.output)}")
     return 0
 
 
 def cmd_setup(args) -> int:
     for lang in args.lang:
+        source_language, adapter = ADAPTERS[lang]
         try:
-            ADAPTERS[lang].setup(ROOT / "support")
+            adapter.setup(ROOT / "languages" / source_language / "support")
         except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
             print(f"setup {lang} failed: {exc}", file=sys.stderr)
             return 1
@@ -152,25 +234,8 @@ def cmd_setup(args) -> int:
 
 
 def cmd_build(args) -> int:
-    failures = 0
-    selected = pick_benches(args.benches)
-    WORK.prepare(cases().values())
-    for case in selected:
-        for lang in args.lang:
-            for impl in selected_variants(lang, case, args.variant):
-                try:
-                    build(case, lang, impl)
-                except (
-                    OSError,
-                    subprocess.CalledProcessError,
-                    RuntimeError,
-                ) as exc:
-                    print(
-                        f"{case.id}/{lang}[{impl.variant}]: {exc}",
-                        file=sys.stderr,
-                    )
-                    failures += 1
-    return failures
+    build_all(BuildTree(args.build_root), select(args))
+    return 0
 
 
 def cmd_disasm(args) -> int:
@@ -178,46 +243,33 @@ def cmd_disasm(args) -> int:
     details = []
     failures = 0
 
-    selected = pick_benches(args.benches)
-    WORK.prepare(cases().values())
-    for case in selected:
-        for lang in args.lang:
-            for impl in selected_variants(lang, case, args.variant):
-                label = f"{case.id}/{lang}[{impl.variant}]"
-                dest = args.out / case.id / f"{lang}-{impl.variant}.asm"
-                try:
-                    build(case, lang, impl)
-                    if lang == "julia":
-                        WORK.fixtures(case)
-                    text = ADAPTERS[lang].disasm(
-                        WORK.output, COMPILED, case.id, impl.variant, args.full
-                    )
-                    if not text.strip():
-                        raise BenchError("empty disassembly")
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    if not text.endswith("\n"):
-                        text += "\n"
-                    dest.write_text(text)
-                except (
-                    OSError,
-                    subprocess.CalledProcessError,
-                    RuntimeError,
-                ) as exc:
-                    rows.append((case.id, lang, impl.variant, "error", ""))
-                    details.append(f"{label}: {exc}")
-                    failures += 1
-                    continue
-
-                rows.append(
-                    (case.id, lang, impl.variant, "ok", display_path(dest))
+    selected = select(args)
+    tree = BuildTree(args.build_root)
+    tree.workspace.prepare(cases().values())
+    for case, implementations in selected:
+        for lang, impl in implementations:
+            label = f"{case.id}/{lang}[{impl.variant}]"
+            dest = args.out / case.id / f"{lang}-{impl.variant}.asm"
+            try:
+                build(tree, case, lang, impl)
+                if lang == "julia":
+                    tree.workspace.fixtures(case)
+                text = ADAPTERS[lang].module.disasm(
+                    tree.workspace.output, tree.compiled, case.id, impl.variant, args.full
                 )
+                if not text.strip():
+                    raise BenchError("empty disassembly")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                if not text.endswith("\n"):
+                    text += "\n"
+                dest.write_text(text)
+            except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
+                rows.append((case.id, lang, impl.variant, "error", ""))
+                details.append(f"{label}: {exc}")
+                failures += 1
+                continue
 
-    if not rows:
-        print(
-            "no implementations for selected benchmarks/languages",
-            file=sys.stderr,
-        )
-        return 1
+            rows.append((case.id, lang, impl.variant, "ok", display_path(dest)))
 
     print()
     print(f"{'bench':<16} {'lang':<6} {'variant':<18} {'status':<8} path")
@@ -237,40 +289,35 @@ def cmd_run(args) -> int:
     details = []
     failures = 0
 
-    selected = pick_benches(args.benches)
-    WORK.prepare(cases().values())
-    for case in selected:
+    selected = select(args)
+    tree = BuildTree(args.build_root)
+    if not args.no_build:
+        build_all(tree, selected)
+    jobs = prepared_jobs(tree, selected)
+
+    suffix = f" ({args.repeats} samples each)" if args.repeats > 1 else ""
+    print(f"Measuring {len(jobs)} benchmark variants{suffix}", flush=True)
+    for label, metadata, job in jobs:
         try:
-            stdin, expected = WORK.fixtures(case)
+            measurement = runner.measure(job, target_ns, repeats=args.repeats)
         except (OSError, RuntimeError) as exc:
-            print(f"{case.id}: {exc}", file=sys.stderr)
+            rows.append({**metadata, "status": "error", "iters": None, "ns_per_iter": None})
+            details.append(f"{label}: {exc}")
             failures += 1
             continue
 
-        for lang in args.lang:
-            for impl in selected_variants(lang, case, args.variant):
-                label = f"{case.id}/{lang}[{impl.variant}]"
-                metadata = {"bench": case.id, "suite": case.suite, **implementation_metadata(case, lang, impl)}
-                try:
-                    build(case, lang, impl)
-                    cmd = ADAPTERS[lang].command(WORK.output, COMPILED, case.id, impl.variant)
-                    job = runner.Job(cmd, ROOT, stdin, expected, case.checksum_per_iter)
-                    measurement = runner.measure(job, target_ns)
-                except (OSError, subprocess.CalledProcessError, RuntimeError) as exc:
-                    rows.append({**metadata, "status": "error", "iters": None, "ns_per_iter": None})
-                    details.append(f"{label}: {exc}")
-                    failures += 1
-                    continue
-
-                rows.append({
-                    **metadata, "status": "ok", "iters": measurement.iterations,
-                    "ns_per_iter": measurement.ns_per_iter,
-                })
-                if measurement.capped:
-                    details.append(
-                        f"{label}: iteration cap {runner.MAX_ITERS} reached; "
-                        "target duration not reached"
-                    )
+        row = {
+            **metadata, "status": "ok", "iters": measurement.iterations,
+            "ns_per_iter": measurement.ns_per_iter,
+        }
+        if measurement.samples_ns_per_iter:
+            row["samples_ns_per_iter"] = measurement.samples_ns_per_iter
+        rows.append(row)
+        if measurement.capped:
+            details.append(
+                f"{label}: iteration cap {runner.MAX_ITERS} reached; "
+                "target duration not reached"
+            )
 
     print()
     print(
@@ -300,10 +347,14 @@ def cmd_run(args) -> int:
             + "\n"
         )
 
-    if not rows:
-        print("no implementations for selected benchmarks/languages", file=sys.stderr)
-        return 1
     return failures
+
+
+def add_build_root(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--build-root", type=Path, default=BUILD, metavar="DIR",
+        help="use this workspace and artifact tree (default: build/)",
+    )
 
 
 def main() -> int:
@@ -329,6 +380,7 @@ def main() -> int:
             metavar="LANG",
         )
         if name in ("build", "run"):
+            add_build_root(p)
             p.add_argument(
                 "--variant",
                 nargs="+",
@@ -337,10 +389,23 @@ def main() -> int:
             )
         if name == "run":
             p.add_argument(
+                "--no-build",
+                action="store_true",
+                help="measure only previously built variants from the selected build root",
+            )
+            p.add_argument(
                 "--target-ms",
                 type=int,
                 default=TARGET_NS_DEFAULT // 1_000_000,
                 metavar="MS",
+                help="target duration per measured sample",
+            )
+            p.add_argument(
+                "--repeats",
+                type=int,
+                default=1,
+                metavar="N",
+                help="take N samples per variant and report the median (default: 1)",
             )
             p.add_argument(
                 "--json",
@@ -366,6 +431,7 @@ def main() -> int:
     p.set_defaults(func=cmd_gen)
 
     p = sub.add_parser("disasm", help="build and dump benchmark machine code")
+    add_build_root(p)
     p.add_argument("benches", nargs="*", metavar="BENCH")
     p.add_argument(
         "--lang",
@@ -397,6 +463,8 @@ def main() -> int:
     args = parser.parse_args()
     if getattr(args, "target_ms", 1) <= 0:
         parser.error("--target-ms must be positive")
+    if getattr(args, "repeats", 1) <= 0:
+        parser.error("--repeats must be positive")
     try:
         return args.func(args)
     except (OSError, RuntimeError, ValueError) as exc:

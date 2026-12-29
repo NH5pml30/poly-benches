@@ -8,7 +8,9 @@ one `Shape` argument, one method (`area`), one container, no multimethods.
 
 Use the generated `build/workspace/data/shapes3` workload:
 
-- `input.txt` builds a mixed container of rectangles, circles, and triangles.
+- `input.txt` builds a deterministically shuffled mix of 120 rectangles,
+  circles, and triangles. Every alternatives count uses 120 objects, with
+  the selected kinds represented as evenly as possible.
 - `expected.txt` is the deterministic stdout.
 - The timed loop repeatedly sums `area(shape)` over the container.
 - Shapes are parsed and allocated before the timed loop; the loop is allocation-free.
@@ -36,10 +38,8 @@ library sum type.
 | Go | `iface`: interface method | — | `[]Shape` interface |
 | Julia | `union`: `Vector{Union{...}}` + methods | — | inline union vector |
 | Julia | `abstract`: abstract type + dispatch | — | `Vector{Shape}` |
-| PPC | `union`: open `struct union` generalization + handlers | `same`, `split` | `Shape *shapes[N]` |
-| PPC | `union-const`: closed `struct union ... const` + handlers | `same`, `split` | `Shape *shapes[N]` |
-| PPC | `case`: open `struct case` generalization + handlers | `same`, `split` | `Shape *shapes[N]` |
-| PPC | `case-const`: closed `struct case ... const` + handlers | `same`, `split` | `Shape *shapes[N]` |
+| PPC | `union`: `struct union` generalization + handlers, `constness = open/const` | `same`, `split` | `Shape *shapes[N]` |
+| PPC | `case`: `struct case` generalization + handlers, `constness = open/const` | `same`, `split` | `Shape *shapes[N]` |
 | PPC | `c-switch`: plain C `enum` + `union` + `switch` | `same`, `split` | inline array |
 | PPC | `c-vtable`: plain C function-pointer table | `same`, `split` | pointer array |
 
@@ -78,16 +78,16 @@ an inlining switch, not a translation-unit boundary; the plain `enum`/`dyn`
 variants are the inlinable arm. A crate split would add a build boundary
 without stopping inlining.
 
-PPC `case`/`union` come in open and closed forms. The open forms omit `const`;
-ppchibicc disables its local closed-family catalog for them, so `-same` and
-`-split` emit the same runtime-table dispatch. The `case-const`/`union-const`
-forms close the generalization with a trailing `const`, making ppchibicc's
-closed-family catalog available. Native `auto` dispatch is still `runtime`, so
-the native `-same`/`-split` pair keeps the same table path; under `ppc_llvm`
+The PPC `constness` axis is independent of `scheme` and `arrangement`. `open`
+omits `const`, so ppchibicc disables its local closed-family catalog and both
+arrangements emit runtime-table dispatch. `const` closes the generalization
+with a trailing `const`, making that catalog available. Native `auto`
+dispatch is still `runtime`, so both native arrangements keep the same table
+path; under `ppc_llvm`
 (LLVM `auto` is `switch`) the split changes inlining and dispatch lowering.
 `c-switch`/`c-vtable` are plain C:
 native ppchibicc has no optimizer; the LLVM backend inlines within a benchmark
-translation unit at `-O2`. Split helpers remain separate objects and are called
+translation unit at `-O3`. Split helpers remain separate objects and are called
 across the TU boundary because the build does not use LTO.
 
 Go has no TU axis (a package is compiled as a unit and inline bodies travel in
@@ -145,8 +145,9 @@ The native PPC adapter (`--lang ppc`) uses `ppchibicc`:
 2. `ppchibicc` on `PATH`
 3. `../pp-chibicc/bin/ppchibicc`
 
-`--lang ppc_llvm` compiles the same PPC sources through ppchibicc's LLVM
-backend (`--backend=llvm -O2`). It requires `opt` and `llc`; discovery uses
+Both backends build the same CMake targets in separate directories.
+`--lang ppc_llvm` uses `--backend=llvm -O3` for compilation and linking.
+It requires `opt` and `llc`; discovery uses
 `PPCHIBICC_LLVM_OPT`/`PPCHIBICC_LLVM_LLC`, then unversioned tools, then
 versioned tools (for example `opt-21`/`llc-21`). LLVM 15 or newer is required
 (opaque pointers); the disassembly report snapshot was generated with LLVM
@@ -167,9 +168,9 @@ The C variants above still provide the compiler-only baseline.
 ## Shape-count sweep
 
 `shapes2` is the two-alternative case (rect, circle), `shapes3` .. `shapes10`
-add alternatives in order. They exist to observe switch-lowering and dispatch
-thresholds as the number of alternatives grows; see [DISASM4.md](DISASM4.md)
-for the four-shape dispatch snapshot.
+add alternatives in order. Each timed traversal dispatches over 120 objects
+so the sweep does not also increase the work per iteration. See
+[DISASM4.md](DISASM4.md) for a historical four-shape dispatch snapshot.
 
 The `alternatives` sweep and the implementation file lists are declared in
 `suites/shapes/suite.toml`. The Jinja templates generate the source code;

@@ -6,25 +6,25 @@ C, C++, and PPC/LLVM show the ``same`` and ``split`` arrangements; Go, Rust,
 and Julia show ``inline`` and ``noinline``.
 
 Two combined images are written. One overlays the split/noinline variants:
-C ``switch``, C++ ``variant``/``virtual``, the non-const PPC/LLVM cases
-(``case``/``union``), and the noinline variants of Go, Rust, and Julia. The
+C ``switch``, C++ ``variant``/``virtual``, the ``open`` PPC/LLVM ``case`` and
+``union`` variants, and the noinline variants of Go, Rust, and Julia. The
 other overlays the same/inline variants of the same schemes.
 
 Pass ``--results PATH`` to render an existing results JSON without running or
 rebuilding the benchmarks.
 
-Per-language graphs color each scheme, draw inlinable lines (``same`` or
-``inline``) dashed and opaque lines (``split`` or ``noinline``) solid, and
-give each case a distinct marker shape. Markers are
+Per-language graphs color each scheme (separately for PPC/LLVM ``open`` and
+``const``), draw inlinable lines (``same`` or ``inline``) dashed and opaque
+lines (``split`` or ``noinline``) solid, and give each case a distinct marker
+shape. Markers are
 shown only when a graph has more than three series. Any graph whose maximum
 ns/iter exceeds 100 uses a logarithmic y-axis, labeled as such with plain tick
 values including intermediate values.
 
 C and C++ are built with Clang (``CC=clang``, ``CXX=clang++``); their labels
-show the compiler. The C/C++ build directories are cleaned first so CMake
-reconfigures. Native ppc and the plain-C PPC ports
-(``c-switch``/``c-vtable``) are excluded. One benchmark run collects every
-configuration.
+show the compiler. Native ppc and the plain-C PPC ports
+(``c-switch``/``c-vtable``) are excluded. One benchmark run builds all
+configurations in the reusable Clang comparison directory before measuring.
 """
 
 from __future__ import annotations
@@ -101,16 +101,21 @@ class Case(NamedTuple):
     variant: str
     scheme: str
     arrangement: str
+    constness: str | None
+
+    @property
+    def scheme_label(self) -> str:
+        return f"{self.scheme}-{self.constness}" if self.constness else self.scheme
 
     @property
     def label(self) -> str:
-        label = f"{LANG_TITLES[self.lang]} {self.scheme}-{self.arrangement}"
+        label = f"{LANG_TITLES[self.lang]} {self.scheme_label}-{self.arrangement}"
         return f"{label} (Clang)" if self.lang in CLANG_TOOLS else label
 
 
 def build_cases(implementations: list[Implementation]) -> list[Case]:
     return [
-        Case(impl.lang, impl.variant, impl.scheme, impl.arrangement)
+        Case(impl.lang, impl.variant, impl.scheme, impl.arrangement, impl.constness)
         for lang in LANG_TITLES
         for impl in implementations
         if impl.lang == lang
@@ -122,29 +127,24 @@ def combined_cases(cases: list[Case], arrangements: set[str]) -> list[Case]:
     selected = []
     for case in cases:
         schemes = COMBINED_SCHEMES.get(case.lang)
-        if case.arrangement in arrangements and (
-            schemes is None or case.scheme in schemes
+        if (
+            case.arrangement in arrangements
+            and (schemes is None or case.scheme in schemes)
+            and (case.lang != "ppc_llvm" or case.constness == "open")
         ):
             selected.append(case)
     return selected
 
 
 def run_benchmarks(
-    benches: Iterable[str], cases: list[Case], target_ms: int
+    benches: Iterable[str], cases: list[Case], target_ms: int, repeats: int
 ) -> list[dict]:
     langs = sorted({case.lang for case in cases})
     variants = sorted({case.variant for case in cases})
     env = dict(os.environ)
-    native_langs = [lang for lang in CLANG_TOOLS if lang in langs]
-    for lang in native_langs:
-        variable, tool = CLANG_TOOLS[lang]
-        env[variable] = find_compiler(tool)
-    if native_langs:
-        subprocess.run(
-            [str(BENCH), "clean", "--lang", *native_langs],
-            cwd=ROOT,
-            check=True,
-        )
+    for lang, (variable, tool) in CLANG_TOOLS.items():
+        if lang in langs:
+            env[variable] = find_compiler(tool)
 
     with tempfile.TemporaryDirectory() as tmp:
         results_path = Path(tmp) / "results.json"
@@ -152,6 +152,8 @@ def run_benchmarks(
             [
                 str(BENCH),
                 "run",
+                "--build-root",
+                str(ROOT / "build" / "comparisons" / "clang"),
                 *benches,
                 "--lang",
                 *langs,
@@ -159,6 +161,8 @@ def run_benchmarks(
                 *variants,
                 "--target-ms",
                 str(target_ms),
+                "--repeats",
+                str(repeats),
                 "--json",
                 str(results_path),
             ],
@@ -214,15 +218,14 @@ def plot_cases(
     scheme_colors = {}
     if color_by_scheme:
         for case, _ in series:
-            if case.scheme not in scheme_colors:
-                scheme_colors[case.scheme] = CASE_COLORS[
-                    len(scheme_colors) % len(CASE_COLORS)
-                ]
+            scheme = case.scheme_label
+            if scheme not in scheme_colors:
+                scheme_colors[scheme] = CASE_COLORS[len(scheme_colors) % len(CASE_COLORS)]
 
     fig, ax = plt.subplots(figsize=(12.8, 7.2))
     for index, (case, points) in enumerate(series):
         color = (
-            scheme_colors[case.scheme]
+            scheme_colors[case.scheme_label]
             if color_by_scheme
             else LANG_COLORS[case.lang]
         )
@@ -281,6 +284,10 @@ def main() -> int:
     parser.add_argument("benches", nargs="*")
     parser.add_argument("--target-ms", type=int, default=200)
     parser.add_argument(
+        "--repeats", type=int, default=1, metavar="N",
+        help="timed samples per variant (default: 1)",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=DEFAULT_OUT,
@@ -293,6 +300,8 @@ def main() -> int:
         help="render an existing results JSON instead of running benchmarks",
     )
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be at least 1")
 
     alternatives, implementations = load_shapes(args.benches)
     cases = build_cases(implementations)
@@ -302,7 +311,7 @@ def main() -> int:
     rows = (
         load_results(args.results)
         if args.results is not None
-        else run_benchmarks(alternatives, cases, args.target_ms)
+        else run_benchmarks(alternatives, cases, args.target_ms, args.repeats)
     )
     values = {
         (row["lang"], row["bench"], row["variant"]): float(row["ns_per_iter"])
