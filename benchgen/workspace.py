@@ -49,12 +49,16 @@ def _write(path: Path, contents: bytes) -> None:
 
 def _outputs(case: Case, implementation: Implementation):
     lang = implementation.lang
-    directory = Path("benchmarks") / lang / "src"
-    target = f"{case.id}-{implementation.variant}"
+    project = Path("benchmarks") / lang
+    directory = project / "src"
+    target = case.target_name(implementation)
+    rust_crate = lang == "rust" and "Cargo.toml" in implementation.files
     for output, source in implementation.files.items():
-        if lang == "rust":
+        if rust_crate:
+            path = project / "targets" / target / output
+        elif lang == "rust":
             path = directory / "bin" / f"{target}.rs"
-        elif lang == "julia":
+        elif lang == "julia" and output == "main.jl":
             path = directory / f"{target}.jl"
         else:
             path = directory / target / output

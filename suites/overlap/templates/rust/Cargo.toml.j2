@@ -1,0 +1,14 @@
+[package]
+name = "{{ target }}"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+polybench = { path = "../.." }
+
+[lib]
+path = "dispatch.rs"
+
+[[bin]]
+name = "{{ target }}"
+path = "main.rs"

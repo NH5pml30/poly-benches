@@ -1,9 +1,10 @@
-"""Read shapes case axes and implementations from the benchmark catalog."""
+"""Read case axes and implementations from the benchmark catalog."""
 
 from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -20,9 +21,11 @@ class Implementation(NamedTuple):
     constness: str | None
 
 
-def load_shapes(benches: list[str]) -> tuple[dict[str, int], list[Implementation]]:
+def load_suite(
+    suite: str, benches: list[str], target_options: Sequence[str] = ()
+) -> dict[str, dict]:
     result = subprocess.run(
-        [str(BENCH), "list", "--json"],
+        [str(BENCH), "list", "--json", *target_options],
         cwd=ROOT,
         stdout=subprocess.PIPE,
         text=True,
@@ -31,31 +34,32 @@ def load_shapes(benches: list[str]) -> tuple[dict[str, int], list[Implementation
     catalog = {
         case["id"]: case
         for case in json.loads(result.stdout)["cases"]
-        if case["suite"] == "shapes"
+        if case["suite"] == suite
     }
-    if benches:
-        unknown = [bench for bench in benches if bench not in catalog]
-        if unknown:
-            raise SystemExit(f"unknown shapes benchmark: {', '.join(unknown)}")
-    else:
-        benches = sorted(
-            catalog, key=lambda bench: catalog[bench]["axes"]["alternatives"]
-        )
-    if not benches:
-        raise SystemExit("no shapes benchmarks in the catalog")
+    unknown = [bench for bench in benches if bench not in catalog]
+    if unknown:
+        raise SystemExit(f"unknown {suite} benchmark: {', '.join(unknown)}")
+    if not catalog:
+        raise SystemExit(f"no {suite} benchmarks in the catalog")
+    return {bench: catalog[bench] for bench in benches} if benches else catalog
 
-    alternatives = {bench: catalog[bench]["axes"]["alternatives"] for bench in benches}
+
+def implementation(metadata: dict) -> Implementation:
+    axes = metadata["axes"]
+    return Implementation(
+        metadata["lang"], metadata["toolchain"], metadata["variant"],
+        axes["scheme"], axes["arrangement"], axes.get("constness"),
+    )
+
+
+def load_shapes(benches: list[str]) -> tuple[dict[str, int], list[Implementation]]:
+    catalog = load_suite("shapes", benches)
+    order = benches or sorted(catalog, key=lambda bench: catalog[bench]["axes"]["alternatives"])
+    alternatives = {bench: catalog[bench]["axes"]["alternatives"] for bench in order}
     implementations = dict.fromkeys(
-        Implementation(
-            implementation["lang"],
-            implementation["toolchain"],
-            implementation["variant"],
-            implementation["axes"]["scheme"],
-            implementation["axes"]["arrangement"],
-            implementation["axes"].get("constness"),
-        )
+        implementation(metadata)
         for bench in alternatives
-        for implementation in catalog[bench]["implementations"]
+        for metadata in catalog[bench]["implementations"]
     )
     return alternatives, list(implementations)
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .._util import sh, sh_output
@@ -29,6 +30,7 @@ def disasm(
     binary = out / "go" / f"{bench}-{variant}"
     cmd = ["go", "tool", "objdump"]
     if not full:
-        cmd.extend(["-s", r"^main\."])
+        package = re.escape(f"polybench/src/{bench}-{variant}/")
+        cmd.extend(["-s", rf"^(main\.|{package})"])
     cmd.append(str(binary))
     return sh_output(cmd, cwd=root / "benchmarks" / "go")

@@ -266,6 +266,7 @@ with the normal ecosystem commands and commit the lockfiles.
 
 ./runs/compare_c_cpp_same_tu.py shapes3 --target-ms 200 --repeats 5
 ./runs/compare_n_of_alternatives.py shapes2 shapes3 --toolchain ppchibicc-llvm ppclang
+./runs/compare_overlap.py --toolchain ppchibicc-llvm ppclang
 ```
 
 `compare_c_cpp_same_tu.py` also writes
@@ -301,6 +302,37 @@ to `ppchibicc-llvm`. Selecting `ppclang` plots PPC `case/open` in both same
 and split layouts, in `ppc-clang-alternatives.png` and the combined graphs.
 `--results` replay defaults to the PPC toolchains in the saved data and
 does not require any compiler.
+
+## Multidispatch overlap
+
+The `overlap` suite scores each tuple by counting how many of the remaining
+shapes intersect its first shape. Alternatives are introduced in this order:
+disk, rectangle, point, horizontal segment, vertical segment. Intersections
+are exact integer tests, not areas; touching counts as overlap.
+
+The suite sweeps two to five dispatch arguments and two to five alternatives
+per argument. Each timed pass contains 256 tuples. It uses every ordered type
+signature when there are at most 64; larger cases use a deterministic sample
+of 64, balanced across alternatives at each argument position. Only those
+signatures are used in inputs and get concrete score handlers. The selected
+handler calls the concrete geometry functions directly. Higher arity adds
+geometry tests, so compare dispatch schemes at the same coordinates.
+
+The driver and dispatcher are separate C, C++, and PPC translation units,
+Go packages, or Rust crates. Julia uses a separate module/source and a
+non-inlined method boundary, not a native translation unit. PPC uses open
+`case` multimethods. Go uses type switches and staged interface calls. C uses
+a tag switch and a flat function table indexed by the encoded tags. C++
+uses staged `std::visit` and staged virtual calls to avoid instantiating the
+full Cartesian product in the sparse cases.
+
+Run one case with `./bench.py run overlap-5x5`, or use `runs/compare_overlap.py`
+for per-language 3D plots of arity, alternatives, and ns per tuple.
+`combined-by-arity.png` has one subplot per measured arity, varying
+alternatives. `combined-by-alternatives.png` has one subplot per measured
+alternative count, varying arity. Both compare all selected languages and
+share a logarithmic ns/tuple scale. The report accepts the usual language
+and toolchain selections and `--results PATH` for compiler-free replay.
 
 ## Disassembly dumps
 

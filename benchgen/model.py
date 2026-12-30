@@ -31,6 +31,9 @@ class Case:
     def metadata(self) -> dict:
         return {"suite": self.suite, "axes": dict(self.axes)}
 
+    def target_name(self, implementation: Implementation) -> str:
+        return f"{self.id}-{implementation.variant}"
+
     def template_context(self, implementation: Implementation | None = None) -> dict:
         if implementation is None:
             return {**self.context, "axes": self.axes}
@@ -38,4 +41,5 @@ class Case:
             **self.context, **implementation.context,
             "axes": {**self.axes, **implementation.axes},
             "language": implementation.lang,
+            "target": self.target_name(implementation),
         }

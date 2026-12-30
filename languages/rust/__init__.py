@@ -12,6 +12,8 @@ def setup(support: Path) -> None:
 
 def build(root: Path, out: Path, bench: str, variant: str) -> None:
     name = f"{bench}-{variant}"
+    project = root / "benchmarks" / "rust"
+    manifest = project / "targets" / name / "Cargo.toml"
     sh(
         [
             "cargo",
@@ -21,8 +23,9 @@ def build(root: Path, out: Path, bench: str, variant: str) -> None:
             name,
             "--target-dir",
             out / "rust",
+            *(("--manifest-path", manifest) if manifest.is_file() else ()),
         ],
-        cwd=root / "benchmarks" / "rust",
+        cwd=project,
     )
 
 

@@ -1,0 +1,56 @@
+id_format = "{suite}-{arity}x{alternatives}"
+template_root = "templates"
+
+[axes]
+arity = [2, 3, 4, 5]
+alternatives = [2, 3, 4, 5]
+batch_size = 256
+
+[[implementations]]
+language = "c"
+axes = { scheme = ["switch", "table"] }
+[implementations.files]
+"geometry.h" = "geometry.h"
+"main.c" = "c/main.c.j2"
+"dispatch.h" = "c/dispatch.h.j2"
+"dispatch.c" = "c/dispatch.c.j2"
+
+[[implementations]]
+language = "cpp"
+axes = { scheme = ["visit", "virtual"] }
+[implementations.files]
+"geometry.h" = "geometry.h"
+"main.cpp" = "cpp/main.cpp.j2"
+"dispatch.h" = "cpp/dispatch.h.j2"
+"dispatch.cpp" = "cpp/dispatch.cpp.j2"
+
+[[implementations]]
+language = "go"
+axes = { scheme = ["switch", "staged"] }
+[implementations.files]
+"main.go" = "go/main.go.j2"
+"dispatch/dispatch.go" = "go/dispatch.go.j2"
+
+[[implementations]]
+language = "julia"
+axes = { scheme = ["abstract", "union"] }
+[implementations.files]
+"main.jl" = "julia/main.jl.j2"
+"dispatch.jl" = "julia/dispatch.jl.j2"
+
+[[implementations]]
+language = "ppc"
+axes = { scheme = "multimethod" }
+[implementations.files]
+"geometry.h" = "geometry.h"
+"main.ppc" = "ppc/main.ppc.j2"
+"dispatch.h" = "ppc/dispatch.h.j2"
+"dispatch.ppc" = "ppc/dispatch.ppc.j2"
+
+[[implementations]]
+language = "rust"
+axes = { scheme = ["enum", "dyn"] }
+[implementations.files]
+"Cargo.toml" = "rust/Cargo.toml.j2"
+"main.rs" = "rust/main.rs.j2"
+"dispatch.rs" = "rust/dispatch.rs.j2"
