@@ -322,8 +322,9 @@ The driver and dispatcher are separate C, C++, and PPC translation units,
 Go packages, or Rust crates. Julia uses a separate module/source and a
 non-inlined method boundary, not a native translation unit. PPC uses open
 `case` multimethods. Go uses type switches and staged interface calls. C uses
-a tag switch and a flat function table indexed by the encoded tags. C++
-uses staged `std::visit` and staged virtual calls to avoid instantiating the
+a tag switch and a flat function table indexed by the encoded tags. The
+table assumes generated input and does not check for unpopulated slots.
+C++ uses staged `std::visit` and staged virtual calls to avoid instantiating the
 full Cartesian product in the sparse cases.
 
 Run one case with `./bench.py run overlap-5x5`, or use `runs/compare_overlap.py`
